@@ -112,7 +112,7 @@ function AddressField({ label, point, onChange }) {
   </div>;
 }
 
-const zoneKinds = { service: 'Зона обслуживания', parking: 'Парковка', no_parking: 'Парковка запрещена', no_ride: 'Катание запрещено' };
+const zoneKinds = { service: 'Зона обслуживания · до 25 км/ч', slow: 'Медленная зона · до 10 км/ч', parking: 'Парковка', no_parking: 'Парковка запрещена', no_ride: 'Катание запрещено' };
 const emptyZone = () => ({ name: '', kind: 'no_parking', south: '51.12', west: '71.42', north: '51.14', east: '71.45', active: true });
 function ZoneManager({ zones, act, busy }) {
   const [selected, setSelected] = useState('');
@@ -303,7 +303,8 @@ function App() {
       try {
         const result = await api(`/api/rentals/${activeRental.id}/position`, { method: 'POST', body: JSON.stringify(point) });
         if (alive) {
-          setRentalPositionMessage(result.rideAllowed ? 'GPS: катание разрешено в этой точке' : result.message);
+          const speed = position.coords.speed == null ? null : Math.max(0, position.coords.speed * 3.6);
+          setRentalPositionMessage(`GPS: лимит ${result.maxSpeedKmh} км/ч${speed == null ? '' : ` · скорость ${Math.round(speed)} км/ч`}${speed > result.maxSpeedKmh ? ' · Снизьте скорость' : ''}`);
           setRentals(previous => previous.map(rental => rental.id === activeRental.id ? { ...rental, position: point } : rental));
         }
       } catch (err) { if (alive) setRentalPositionMessage(err.message); }
@@ -469,10 +470,12 @@ function App() {
         {lines.length > 0 && <Card title="Корзина"><p>{lines.reduce((count, line) => count + line.quantity, 0)} позиции · один ресторан</p><AddressField label="Адрес доставки" point={end} onChange={value => { setEnd(value); setQuote(null); }} /><Button onClick={getQuote} disabled={busy}>Рассчитать доставку</Button></Card>}</>}
       {quote && ['taxi', 'food'].includes(tab) && <Card title="Ваш заказ" className="quote-card"><div className="quote-total"><span>К оплате</span><strong>{money(quote.total)}</strong></div>{quote.surgeMultiplier && <p className="muted">Коэффициент спроса ×{Number(quote.surgeMultiplier)}</p>}{quote.discount > 0 && <p className="muted">Студенческая скидка: −{money(quote.discount)}</p>}{quote.distanceMeters != null && <p className="muted">{(quote.distanceMeters / 1000).toFixed(1)} км · около {Math.ceil(quote.durationSeconds / 60)} мин</p>}{quote.delivery != null && <p className="muted">Блюда {money(quote.subtotal)} · доставка {money(quote.delivery)}</p>}<p className="hint">Оплата учебная; итог проверяет сервер.</p><Button onClick={createOrder} disabled={busy}>{busy ? 'Оформляем…' : 'Подтвердить заказ'}</Button></Card>}
       {tab === 'scooter' && <Card title="Где можно кататься">
-        <p>Катание разрешено внутри границы Астаны, кроме парков, мостов и водоёмов.</p>
-        <div className="scooter-legend"><span className="legend-city">Граница города</span><span className="legend-blocked">Ездить нельзя</span><span className="legend-parking">Парковка · 10 м</span></div>
-        <p className="hint">{loading && !zones.length ? 'Загружаем парковки…' : `${zones.filter(zone => zone.kind === 'parking').length} парковок в приложении.`} Нажмите зелёную точку, чтобы приблизить место.</p>
-        {parkingPoint.lat !== '' && <div className={`area-check ${parkingArea?.canPark ? 'allowed' : 'restricted'}`} role="status">
+        <p>Максимальная скорость самоката — 25 км/ч. В жёлтых зонах снизьте скорость до 10 км/ч. Красные зоны и выезд за границу города запрещены.</p>
+        <div className="scooter-legend"><span className="legend-city">До 25 км/ч</span><span className="legend-slow">До 10 км/ч</span><span className="legend-blocked">Ездить нельзя</span><span className="legend-parking">Парковка · 10 м</span></div>
+        <p className="hint">{loading && !zones.length ? 'Загружаем парковки…' : `${zones.filter(zone => zone.kind === 'parking').length} парковок в приложении.`} Нажмите синюю точку, чтобы приблизить парковку.</p>
+        {parkingPoint.lat !== '' && <div className={`area-check ${parkingArea?.rideAllowed ? parkingArea.maxSpeedKmh === 10 ? 'slow' : 'allowed' : 'restricted'}`} role="status">
+          {parkingArea && <strong className={`speed-limit ${parkingArea.zoneColor}`}>{parkingArea.rideAllowed ? `Максимум ${parkingArea.maxSpeedKmh} км/ч` : 'Проезд запрещён'}</strong>}
+          {parkingArea?.segmentMaxSpeedKmh === 10 && parkingArea.maxSpeedKmh === 25 && <p>На участке от самоката есть зона до 10 км/ч.</p>}
           {parkingArea ? parkingArea.message : 'Проверяем выбранную точку…'}
           {parkingArea?.nearestParking && <><p>Ближайшая: {parkingArea.nearestParking.name} · {Math.round(parkingArea.nearestParking.distanceMeters)} м</p>
           <Button variant="quiet" onClick={() => pickMap({ lat: parkingArea.nearestParking.lat, lng: parkingArea.nearestParking.lng })}>Выбрать ближайшую парковку</Button></>}
@@ -480,12 +483,12 @@ function App() {
       </Card>}
       {tab === 'scooter' && <>{!activeRental && !activeReservation && <Card title="Доступные рядом"><p className="muted">Выберите метку на карте или самокат из списка.</p>{scooters.filter(x => x.status === 'available').map(x => <button type="button" className={selectedScooter === x.id ? 'vehicle selected' : 'vehicle'} key={x.id} onClick={() => setSelectedScooter(x.id)}><strong>{x.code}</strong><span>Заряд {x.battery}%</span></button>)}{!scooters.some(x => x.status === 'available') && <p className="empty">Свободных самокатов нет.</p>}{vehicle?.status === 'available' && <Button disabled={busy} onClick={async () => { const result = await act(() => api('/api/scooters/reserve', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ scooterId: vehicle.id }) }), 'Самокат забронирован'); if (result) setSelectedScooter(''); }}>Забронировать {vehicle.code}</Button>}</Card>}
         {activeReservation && <Card title={`Бронь · ${activeReservation.code}`}><p>До {date(activeReservation.expiresAt)}</p>{activeReservation.tariff && <p>Тариф брони: {money(activeReservation.tariff.baseFare)} + {money(activeReservation.tariff.pricePerMinute)} / мин</p>}<p className="hint">Учебный код привязан к этой брони.</p>{config?.demoMode && <Button variant="quiet" onClick={() => act(async () => { const result = await api(`/api/reservations/${activeReservation.id}/demo-qr`); setQrCode(result.qrCode); }, 'Демо-код получен')}>Показать демо-код</Button>}<Field label="Код с самоката" value={qrCode} onChange={e => setQrCode(e.target.value)} /><Button disabled={busy || !qrCode} onClick={() => act(() => api(`/api/reservations/${activeReservation.id}/start`, { method: 'POST', body: JSON.stringify({ qrCode }) }), 'Аренда началась')}>Начать аренду</Button></Card>}
-        {activeRental && <Card title={`Аренда · ${activeRental.scooterCode}`}><p>Началась {date(activeRental.startedAt)}</p><p>Прошло {Math.max(1, Math.ceil((clock - new Date(activeRental.startedAt).getTime()) / 60000))} мин</p><p className="muted">Оценка: {money(Number(activeRental.tariff?.baseFare || 0) + Math.max(1, Math.ceil((clock - new Date(activeRental.startedAt).getTime()) / 60000)) * Number(activeRental.tariff?.pricePerMinute || 0))}</p><p className="hint">Завершение — в пределах 10 м от зелёной парковки. В парках, на мостах, на воде и за границей города кататься нельзя.</p>
+        {activeRental && <Card title={`Аренда · ${activeRental.scooterCode}`}><p>Началась {date(activeRental.startedAt)}</p><p>Прошло {Math.max(1, Math.ceil((clock - new Date(activeRental.startedAt).getTime()) / 60000))} мин</p><p className="muted">Оценка: {money(Number(activeRental.tariff?.baseFare || 0) + Math.max(1, Math.ceil((clock - new Date(activeRental.startedAt).getTime()) / 60000)) * Number(activeRental.tariff?.pricePerMinute || 0))}</p><p className="hint">Завершение — в пределах 10 м от синей метки парковки. В парках, на мостах, на воде и за границей города кататься нельзя.</p>
           <Button variant="quiet" onClick={() => { setRentalGps(!rentalGps); setRentalPositionMessage(rentalGps ? 'GPS выключен' : 'Ожидаем GPS-позицию'); }}>{rentalGps ? 'Выключить GPS' : 'Передавать GPS-позицию'}</Button>
           {rentalPositionMessage && <p className="hint" role="status">{rentalPositionMessage}</p>}
           {config?.demoMode && parkingPoint.lat !== '' && <Button variant="quiet" disabled={busy || !parkingArea?.rideAllowed} onClick={async () => {
             const result = await act(() => api(`/api/rentals/${activeRental.id}/position`, { method: 'POST', body: JSON.stringify({ lat: parkingPoint.lat, lng: parkingPoint.lng }) }), 'Учебная позиция самоката обновлена');
-            if (result) { setParkingArea(result); setRentalPositionMessage('Учебное перемещение принято'); }
+            if (result) { setParkingArea(result); setRentalPositionMessage(`Учебное перемещение принято · лимит ${result.maxSpeedKmh} км/ч`); }
           }}>Переместить сюда в деморежиме</Button>}{parkingPoint.lat !== '' && <p className="hint">Парковка: {parkingPoint.address}</p>}<Button disabled={busy || !parkingArea?.canPark} onClick={async () => { const result = await act(() => api(`/api/rentals/${activeRental.id}/finish`, { method: 'POST', body: JSON.stringify({ lat: parkingPoint.lat, lng: parkingPoint.lng }) }), 'Аренда завершена, учебная оплата проведена'); if (result) { setRentalGps(false); setParkingArea(null); } }}>Завершить аренду</Button></Card>}
         <Card title="Тариф"><p>{tariffs.find(x => x.service === 'scooter')?.name || 'Нет действующего тарифа'}</p><p className="muted">От {money(tariffs.find(x => x.service === 'scooter')?.baseFare)} + {money(tariffs.find(x => x.service === 'scooter')?.pricePerMinute)} / мин</p></Card></>}
       {activeOrders.length > 0 && <Card title="Активный заказ">{activeOrders.map(order => <div className="compact-order" key={order.id}><strong>{serviceName(order.type)}</strong><span>{names[order.status]}</span><small>{order.end.address}</small><b>{money(order.total)}</b></div>)}</Card>}

@@ -161,14 +161,16 @@ def seed():
                 VALUES (:code,:qr,:lat,:lng,:battery) ON CONFLICT (code) DO NOTHING"""),
                 {"code": code, "qr": f"YAGO-DEMO-{code}", "lat": lat, "lng": lng, "battery": battery})
         db.execute(text("""INSERT INTO parking_zones(name,boundary,kind)
-            VALUES ('Зона обслуживания Астаны',ST_MakeEnvelope(71.37,51.08,71.49,51.18,4326),'service'),
-                   ('Центр Астаны',ST_MakeEnvelope(71.39,51.10,71.47,51.16,4326),'parking'),
-                   ('Демо-зона запрета',ST_MakeEnvelope(71.44,51.13,71.45,51.14,4326),'no_parking')
+            VALUES ('Зона обслуживания Астаны',ST_Multi(ST_MakeEnvelope(71.37,51.08,71.49,51.18,4326)),'service'),
+                   ('Центр Астаны',ST_Multi(ST_MakeEnvelope(71.39,51.10,71.47,51.16,4326)),'parking'),
+                   ('Демо-зона запрета',ST_Multi(ST_MakeEnvelope(71.44,51.13,71.45,51.14,4326)),'no_parking')
             ON CONFLICT (name) DO NOTHING"""))
         seed_example_operations(db)
     if os.getenv('SEED_ASTANA_MAP', '1') == '1':
         with SessionLocal() as db:
-            installed = db.scalar(text("SELECT EXISTS(SELECT 1 FROM parking_zones WHERE managed AND category='city' AND active)"))
+            installed = db.scalar(text("""SELECT
+                EXISTS(SELECT 1 FROM parking_zones WHERE managed AND category='city' AND active) AND
+                EXISTS(SELECT 1 FROM parking_zones WHERE source_key='astana-slow-pedestrian' AND active)"""))
         if not installed:
             from import_astana_geodata import install_data
             snapshot = Path(__file__).resolve().parent / 'data/astana-scooter-zones.geojson'

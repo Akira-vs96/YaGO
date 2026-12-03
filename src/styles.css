@@ -155,9 +155,15 @@ h2 { font-size: 1.05rem; letter-spacing: -.015em }
 .city-map-button { position: absolute; z-index: 1000; right: 12px; top: 12px; padding: 10px 14px; background: white; color: #244d83; border: 1px solid #c2cbd6; border-radius: 6px; box-shadow: 0 2px 8px #0002; cursor: pointer; font: inherit; }
 .scooter-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; }
 .scooter-legend span::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 50%; }
-.legend-city::before { background: #315ea0; }
+.legend-city::before { background: #238146; }
+.legend-slow::before { background: #ffce32; border: 1px solid #ba8708; }
 .legend-blocked::before { background: #b43636; }
-.legend-parking::before { background: #27803c; }
+.legend-parking::before { background: #2363b1; }
 .area-check { margin-top: 12px; padding-top: 12px; border-top: 1px solid #ddd; font-size: 14px; }
 .area-check.allowed { color: #22682e; }
 .area-check.restricted { color: #923128; }
+.area-check.slow { color: #785500; }
+.speed-limit { display: block; padding: 9px 12px; margin-bottom: 10px; border-radius: 8px; }
+.speed-limit.green { background: #e0f4e4; color: #185b31; }
+.speed-limit.yellow { background: #fff0b8; color: #664800; }
+.speed-limit.red { background: #fbe4e1; color: #923128; }

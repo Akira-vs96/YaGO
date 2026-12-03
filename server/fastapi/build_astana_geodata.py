@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
-from shapely.geometry import LineString, MultiPolygon, Point, mapping
+from shapely.geometry import LineString, MultiPolygon, Point, mapping, shape
 from shapely.ops import polygonize, unary_union
 from shapely.affinity import affine_transform
 from shapely import make_valid
@@ -73,6 +73,38 @@ def fetch(query, cache):
         raise RuntimeError(data['remark'])
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+    return data
+
+
+def add_speed_policy(data, raw):
+    """YaGo policy, not the private geofences or legal speed map of another operator."""
+    features = [f for f in data['features'] if f['properties']['kind'] != 'slow']
+    city = project(shape(next(f['geometry'] for f in features if f['properties']['category'] == 'city')))
+    forbidden = unary_union([project(shape(f['geometry'])) for f in features if f['properties']['kind'] == 'no_ride'])
+    parks = unary_union([project(shape(f['geometry'])) for f in features if f['properties']['category'] == 'park'])
+    approaches = parks.buffer(35).difference(parks)
+    corridors = []
+    for item in raw['elements']:
+        tags = item.get('tags', {})
+        points = coordinates(item)
+        if (tags.get('highway') in ('pedestrian', 'living_street') and len(points) > 1
+                and tags.get('access') not in ('private', 'no') and tags.get('indoor') != 'yes'):
+            plaza = area_geometry(item) if tags.get('area') == 'yes' else MultiPolygon([])
+            corridors.append(project(plaza if not plaza.is_empty else LineString(points)).buffer(8))
+    slow = polygonal(unary_union([approaches, *corridors]).intersection(city).difference(forbidden))
+    if slow.is_empty:
+        raise RuntimeError('No OSM-based slow zones; refusing to invent areas')
+    features.append({'type': 'Feature', 'geometry': mapping(polygonal(unproject(slow))), 'properties': {
+        'key': 'astana-slow-pedestrian', 'name': 'До 10 км/ч — пешеходные улицы, жилые проезды и подходы к паркам',
+        'kind': 'slow', 'category': 'pedestrian', 'maxSpeedKmh': 10, 'policy': 'yago_application'}})
+    for f in features:
+        f['properties']['maxSpeedKmh'] = 0 if f['properties']['kind'] == 'no_ride' else 10 if f['properties']['kind'] == 'slow' else 25
+    data['features'] = features
+    data['metadata']['speedPolicy'] = {
+        'defaultMaxKmh': 25, 'slowMaxKmh': 10, 'forbiddenMaxKmh': 0,
+        'parkApproachMeters': 35, 'pedestrianCorridorHalfWidthMeters': 8,
+        'osmHighways': ['pedestrian', 'living_street'], 'authority': 'YaGo application policy',
+        'updatedAt': datetime.now(timezone.utc).isoformat()}
     return data
 
 
@@ -170,7 +202,7 @@ def build(cache_dir, output):
                 'parkingCount': 100, 'parkingRadiusMeters': 10, 'parkingStatus': 'proposed_application_locations',
                 'sourceSha256': hashlib.sha256((cache_dir / 'astana-objects.json').read_bytes()).hexdigest()}
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps({'type': 'FeatureCollection', 'metadata': manifest, 'features': features},
+    output.write_text(json.dumps(add_speed_policy({'type': 'FeatureCollection', 'metadata': manifest, 'features': features}, raw),
                                  ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     print(json.dumps(manifest, ensure_ascii=False), flush=True)
 
@@ -179,5 +211,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--cache', type=Path, default=ROOT.parents[1] / '.backups/geodata')
     parser.add_argument('--output', type=Path, default=ROOT / 'data/astana-scooter-zones.geojson')
+    parser.add_argument('--speed-only', action='store_true', help='Update speed policy using existing snapshot and cached OSM')
     args = parser.parse_args()
-    build(args.cache, args.output)
+    if args.speed_only:
+        snapshot = json.loads(args.output.read_text(encoding='utf-8'))
+        raw = json.loads((args.cache / 'astana-objects.json').read_text(encoding='utf-8'))
+        args.output.write_text(json.dumps(add_speed_policy(snapshot, raw), ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+        print('Updated speed policy; original parking locations preserved', flush=True)
+    else:
+        build(args.cache, args.output)

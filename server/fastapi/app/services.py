@@ -429,7 +429,8 @@ def release_expired(db):
 
 def scooter_view(row):
     return {"id": str(row["id"]), "code": row["code"], "lat": float(row["lat"]),
-            "lng": float(row["lng"]), "battery": row["battery_percent"], "status": row["status"]}
+            "lng": float(row["lng"]), "battery": row["battery_percent"], "status": row["status"],
+            "maxSpeedKmh": 25}
 
 
 @router.get("/scooters")
@@ -443,6 +444,7 @@ def scooters(db: DB, user: User):
 def zones(db: DB):
     return [{"id": str(r["id"]), "name": r["name"], "kind": r["kind"], "category": r["category"],
              "managed": r["managed"], "radiusMeters": r["radius_m"],
+             "maxSpeedKmh": 0 if r['kind'] == 'no_ride' else 10 if r['kind'] == 'slow' else 25,
              "center": [r["center_lng"], r["center_lat"]] if r["center_lat"] is not None else None,
              "geometry": json.loads(r["geometry"])}
         for r in many(db, """SELECT id,name,kind,category,managed,radius_m,ST_Y(center) center_lat,
@@ -765,7 +767,7 @@ def create_scooter(body: ScooterCreate, user: User, db: DB):
 
 class ZoneInput(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    kind: Literal["service", "parking", "no_parking", "no_ride"] = "parking"
+    kind: Literal["service", "parking", "no_parking", "no_ride", "slow"] = "parking"
     south: float = Field(ge=-90, le=90)
     west: float = Field(ge=-180, le=180)
     north: float = Field(ge=-90, le=90)
@@ -773,7 +775,7 @@ class ZoneInput(BaseModel):
 
 
 class ZoneUpdate(ZoneInput):
-    kind: Literal["service", "parking", "no_parking", "no_ride"] | None = None
+    kind: Literal["service", "parking", "no_parking", "no_ride", "slow"] | None = None
     active: bool
 
 

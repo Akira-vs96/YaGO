@@ -14,7 +14,7 @@ def main():
     if not (make_url(DATABASE_URL).database or '').startswith('yago_team_'):
         raise SystemExit('Use a separate yago_team_* demo database')
     with SessionLocal() as db:
-        assert db.scalar(text('SELECT max(version) FROM schema_versions')) == 10
+        assert db.scalar(text('SELECT max(version) FROM schema_versions')) == 11
         assert db.scalar(text("SELECT count(*) FROM parking_zones WHERE active AND kind='parking'")) == 100
         assert db.scalar(text("SELECT count(*) FROM parking_zones WHERE active AND kind='parking' AND radius_m<>10")) == 0
         points = db.execute(text("""SELECT ST_Y(center) lat,ST_X(center) lng,
@@ -34,7 +34,25 @@ def main():
             FROM parking_zones WHERE active AND kind='no_ride' ORDER BY category,source_key""")).mappings().all()
         assert {p['category'] for p in samples} == {'park','water','bridge'}
         for sample in samples:
-            assert not check_area(db, sample['lat'], sample['lng'])['rideAllowed'], sample['category']
+            area = check_area(db, sample['lat'], sample['lng'])
+            assert not area['rideAllowed'] and area['maxSpeedKmh'] == 0 and area['zoneColor'] == 'red', sample['category']
+        slow = db.execute(text("""SELECT ST_Y(ST_PointOnSurface(boundary)) lat,
+            ST_X(ST_PointOnSurface(boundary)) lng FROM parking_zones WHERE active AND kind='slow' LIMIT 1""")).mappings().one()
+        slow_area = check_area(db, slow['lat'], slow['lng'])
+        assert slow_area['rideAllowed'] and slow_area['maxSpeedKmh'] == 10 and slow_area['zoneColor'] == 'yellow'
+        green = db.execute(text("""SELECT ST_Y(p.center) lat,ST_X(p.center) lng FROM parking_zones p
+            WHERE p.active AND p.kind='parking' AND NOT EXISTS(SELECT 1 FROM parking_zones s
+            WHERE s.active AND s.kind='slow' AND ST_Intersects(s.boundary,p.boundary)) LIMIT 1""")).mappings().one()
+        assert check_area(db, green['lat'], green['lng'])['maxSpeedKmh'] == 25
+        # A segment crossing a slow strip stays limited to 10 even when its endpoint is green.
+        db.execute(text("""INSERT INTO parking_zones(name,kind,boundary) VALUES (:name,'slow',
+            ST_Multi(ST_Buffer(ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography,3)::geometry))"""),
+            {'name': f'Rollback speed fixture {uuid4()}', **green})
+        destination = db.execute(text("""SELECT ST_Y(ST_Project(ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography,8,0)::geometry) lat,
+            ST_X(ST_Project(ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography,8,0)::geometry) lng"""), dict(green)).mappings().one()
+        segment = check_area(db, destination['lat'], destination['lng'], (green['lat'], green['lng']))
+        assert segment['maxSpeedKmh'] == 25 and segment['segmentMaxSpeedKmh'] == 10
+        db.rollback()
         crossing = db.execute(text("""WITH parks AS (
             SELECT ST_Transform(boundary,32642) g FROM parking_zones
             WHERE active AND kind='no_ride' AND category='park'
@@ -61,7 +79,7 @@ def main():
             {'name': f'Rollback fixture {uuid4()}'})
         assert not check_area(db, **outside)['rideAllowed']
         db.rollback()
-    print('PASS: 100 parking disks, 9.9/10.1 metres, parks, bridges, water and city boundary', flush=True)
+    print('PASS: 25/10/0 km/h, slow segment, 100 parking disks, 9.9/10.1 metres, parks, bridges, water and city boundary', flush=True)
 
     def request(client, method, path, body=None, key=None, expected=200):
         headers = {'X-CSRF-Token': client.cookies.get('yago_csrf', '')}
@@ -75,6 +93,9 @@ def main():
         suffix = uuid4().hex[:10]
         request(customer, 'POST', '/api/auth/register', {
             'email': f'geo-{suffix}@test.yago.local', 'password': 'Geo-Checks-2026!', 'full_name': 'Геозоны тест'}, expected=201)
+        for point, limit, color in ((slow, 10, 'yellow'), (green, 25, 'green'), (outside, 0, 'red')):
+            area = request(customer, 'GET', f'/api/scooter-area?lat={point["lat"]}&lng={point["lng"]}')
+            assert area['maxSpeedKmh'] == limit and area['zoneColor'] == color
         request(operator, 'POST', '/api/auth/login', {'email': 'operator@demo.yago.test', 'password': 'YaGo-demo-2026!'})
         vehicle = request(operator, 'POST', '/api/operator/scooters', {
             'code': f'GEO-{suffix}', 'qrCode': f'GEO-QR-{suffix}', 'battery': 90, **center}, expected=201)

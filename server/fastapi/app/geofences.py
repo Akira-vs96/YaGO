@@ -17,6 +17,10 @@ def check_area(db, lat, lng, previous=None):
         AND (NOT policy.strict OR (z.managed AND z.category='city')) AND ST_Covers(z.boundary,p.path)) AS inside,
       COALESCE((SELECT json_agg(json_build_object('name',z.name,'category',z.category))
         FROM parking_zones z,p WHERE z.active AND z.kind='no_ride' AND ST_Intersects(z.boundary,p.path)), '[]') AS blocked,
+      EXISTS(SELECT 1 FROM parking_zones z,p WHERE z.active AND z.kind='slow'
+        AND ST_Covers(z.boundary,p.point)) AS slow_point,
+      EXISTS(SELECT 1 FROM parking_zones z,p WHERE z.active AND z.kind='slow'
+        AND ST_Intersects(z.boundary,p.path)) AS slow_path,
       EXISTS(SELECT 1 FROM parking_zones z,p WHERE z.active AND z.kind='no_parking'
         AND ST_Covers(z.boundary,p.point)) AS no_parking,
       EXISTS(SELECT 1 FROM parking_zones z,p,policy WHERE z.active AND z.kind='parking'
@@ -31,12 +35,16 @@ def check_area(db, lat, lng, previous=None):
     """), {'lat': lat, 'lng': lng, 'old_lat': previous[0], 'old_lng': previous[1]}).mappings().one()
     ride = row['inside'] and not row['blocked']
     can_park = ride and row['parking'] and not row['no_parking']
+    speed = 0 if not ride else 10 if row['slow_point'] else 25
+    segment_speed = 0 if not ride else 10 if row['slow_path'] else 25
     message = ('За пределами Астаны катание на самокате запрещено' if not row['inside'] else
                f'Проезд запрещён: {row["blocked"][0]["name"]}' if row['blocked'] else
                'В этой точке парковка запрещена' if row['no_parking'] else
                'Завершение доступно в радиусе 10 м от парковки' if not row['parking'] else
                'Разрешённая парковка — можно завершить аренду')
     return {'insideCity': row['inside'], 'rideAllowed': bool(ride), 'canPark': bool(can_park),
+            'maxSpeedKmh': speed, 'segmentMaxSpeedKmh': segment_speed,
+            'zoneColor': 'red' if not ride else 'yellow' if speed == 10 else 'green',
             'blockedZones': row['blocked'], 'nearestParking': row['nearest'], 'message': message}
 
 

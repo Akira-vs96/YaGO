@@ -33,7 +33,7 @@ def apply(path):
            'PGCHANNELBINDING': url.query.get('channel_binding', 'prefer')}
     backup = ROOT.parents[1] / '.backups' / f'astana-before-{datetime.now():%Y%m%d-%H%M%S}.dump'
     backup.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([cli, '--no-password', '--format=custom', f'--file={backup}'], env=env, check=True)
+    subprocess.run([cli, '--no-password', '--format=custom', f'--file={backup}'], env=env, check=True, timeout=90)
     if backup.stat().st_size < 100:
         raise RuntimeError('Backup is unexpectedly small')
     print(f'Backup saved: {backup.name}', flush=True)
