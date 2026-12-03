@@ -36,6 +36,10 @@ def main():
     services.driving_route = fixed_route
     suffix = uuid4().hex[:10]
     parking = {"address": "Учебная парковка", "lat": 51.128, "lng": 71.421}
+    with SessionLocal() as db:
+        point = db.execute(text("SELECT ST_Y(center) lat,ST_X(center) lng FROM parking_zones WHERE active AND managed AND kind='parking' ORDER BY source_key LIMIT 1")).mappings().first()
+        if point:
+            parking.update(lat=point['lat'], lng=point['lng'])
     taxi = {"type": "taxi", "start": parking,
             "end": {"address": "Учебный финиш", "lat": 51.132, "lng": 71.431}}
     with TestClient(app) as customer, TestClient(app) as operator, TestClient(app) as admin:
@@ -69,7 +73,7 @@ def main():
         asyncio.run(check_provider_timeout())
         check_analytics_volume()
         with SessionLocal() as db:
-            assert db.scalar(text('SELECT max(version) FROM schema_versions')) == 9
+            assert db.scalar(text('SELECT max(version) FROM schema_versions')) >= 9
         check(request(customer, 'POST', '/api/auth/logout'), 200)
         check(request(customer, 'GET', '/api/auth/me'), 401)
     print('Team acceptance weeks 13–15: PASS', flush=True)

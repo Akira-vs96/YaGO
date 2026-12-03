@@ -228,7 +228,7 @@ with TestClient(app) as customer, TestClient(app) as other, TestClient(app) as o
         {"name": f"Запрет {suffix}", "kind": "no_parking", "south": point_b["lat"],
          "north": 51.14, "west": 71.43, "east": 71.44}), 201)
     denied = check(request(customer, "POST", f"/api/rentals/{rental['id']}/finish", point_b), 409)
-    assert "запрещена" in denied["detail"]
+    assert "запрещена" in (denied['detail'].get('message', '') if isinstance(denied['detail'], dict) else denied['detail'])
     check(request(operator, "PATCH", f"/api/operator/zones/{restricted['id']}/status", {"active": False}), 200)
     check(request(operator, "DELETE", f"/api/operator/zones/{restricted['id']}"), 200)
     assert check(request(customer, "GET", "/api/rentals"), 200)[0]["status"] == "active"

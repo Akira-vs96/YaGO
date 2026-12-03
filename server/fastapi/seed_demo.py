@@ -1,5 +1,7 @@
 """Explicit, repeatable demo data for a local YaGo installation."""
 import os
+import json
+from pathlib import Path
 from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import text
 
@@ -164,6 +166,13 @@ def seed():
                    ('Демо-зона запрета',ST_MakeEnvelope(71.44,51.13,71.45,51.14,4326),'no_parking')
             ON CONFLICT (name) DO NOTHING"""))
         seed_example_operations(db)
+    if os.getenv('SEED_ASTANA_MAP', '1') == '1':
+        with SessionLocal() as db:
+            installed = db.scalar(text("SELECT EXISTS(SELECT 1 FROM parking_zones WHERE managed AND category='city' AND active)"))
+        if not installed:
+            from import_astana_geodata import install_data
+            snapshot = Path(__file__).resolve().parent / 'data/astana-scooter-zones.geojson'
+            install_data(json.loads(snapshot.read_text(encoding='utf-8')))
 
 
 if __name__ == "__main__":

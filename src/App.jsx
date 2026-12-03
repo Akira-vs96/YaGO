@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CircleMarker, GeoJSON, MapContainer, Marker, Polyline, TileLayer, useMapEvents } from 'react-leaflet';
+import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, useMapEvents } from 'react-leaflet';
+import { ScooterZones } from './ScooterZones';
 import L from 'leaflet';
 import markerIconUrl from 'leaflet/dist/images/marker-icon.png';
 import markerShadowUrl from 'leaflet/dist/images/marker-shadow.png';
@@ -54,7 +55,13 @@ function Field({ label, value, onChange, type = 'text', placeholder, autoComplet
 function Card({ title, children, className = '' }) {
   return <section className={`card ${className}`}><h2>{title}</h2>{children}</section>;
 }
-function MapClick({ onPick }) { useMapEvents({ click: e => onPick(e.latlng) }); return null; }
+function MapClick({ onPick }) {
+  useMapEvents({ click: e => {
+    if (e.originalEvent?.target?.closest?.('.city-map-button')) return;
+    onPick(e.latlng);
+  } });
+  return null;
+}
 
 function OrderMapLayers({ orders, tab }) {
   return orders.filter(order => order.type === tab).map(order => {
@@ -105,18 +112,13 @@ function AddressField({ label, point, onChange }) {
   </div>;
 }
 
-const zoneKinds = { service: 'Зона обслуживания', parking: 'Парковка', no_parking: 'Парковка запрещена' };
-const zoneStyles = {
-  service: { color: '#315ea0', fillOpacity: .03, dashArray: '5 5', weight: 2 },
-  parking: { color: '#397a35', fillColor: '#aee06f', fillOpacity: .18, weight: 2 },
-  no_parking: { color: '#b33c2c', fillColor: '#e36554', fillOpacity: .3, weight: 2 },
-};
-const emptyZone = () => ({ name: '', kind: 'parking', south: '51.12', west: '71.42', north: '51.14', east: '71.45', active: true });
+const zoneKinds = { service: 'Зона обслуживания', parking: 'Парковка', no_parking: 'Парковка запрещена', no_ride: 'Катание запрещено' };
+const emptyZone = () => ({ name: '', kind: 'no_parking', south: '51.12', west: '71.42', north: '51.14', east: '71.45', active: true });
 function ZoneManager({ zones, act, busy }) {
   const [selected, setSelected] = useState('');
   const [form, setForm] = useState(emptyZone);
   function choose(zone) {
-    const ring = zone.geometry.coordinates[0];
+    const ring = zone.geometry.type === 'MultiPolygon' ? zone.geometry.coordinates[0][0] : zone.geometry.coordinates[0];
     const lng = ring.map(point => point[0]);
     const lat = ring.map(point => point[1]);
     setSelected(zone.id);
@@ -132,15 +134,15 @@ function ZoneManager({ zones, act, busy }) {
   }
   return <Card title="Геозоны аренды">
     {zones.map(zone => <div className="session-row" key={zone.id}><span>{zone.name} · {zoneKinds[zone.kind]} · {zone.active ? 'активна' : 'архив'}</span>
-      <div className="office-actions"><Button variant="quiet" onClick={() => choose(zone)}>Изменить</Button>
+      {zone.managed ? <small>Городская карта · обновляется импортом</small> : <div className="office-actions"><Button variant="quiet" onClick={() => choose(zone)}>Изменить</Button>
         <Button variant="quiet" onClick={() => act(() => api(`/api/operator/zones/${zone.id}/status`,
           { method: 'PATCH', body: JSON.stringify({ active: !zone.active }) }), 'Зона обновлена')}>{zone.active ? 'Архивировать' : 'Включить'}</Button>
-        {!zone.active && <Button variant="quiet" onClick={() => { if (window.confirm(`Удалить зону «${zone.name}»?`)) act(() => api(`/api/operator/zones/${zone.id}`, { method: 'DELETE' }), 'Зона удалена'); }}>Удалить</Button>}</div>
+        {!zone.active && <Button variant="quiet" onClick={() => { if (window.confirm(`Удалить зону «${zone.name}»?`)) act(() => api(`/api/operator/zones/${zone.id}`, { method: 'DELETE' }), 'Зона удалена'); }}>Удалить</Button>}</div>}
     </div>)}
     <h3>{selected ? 'Изменить зону' : 'Новая зона'}</h3>
     <label className="field"><span>Тип зоны</span><select value={form.kind}
       onChange={event => setForm({ ...form, kind: event.target.value })}>
-      {Object.entries(zoneKinds).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+      {Object.entries(zoneKinds).map(([kind, label]) => <option key={kind} value={kind} disabled={kind === 'parking' && zones.some(zone => zone.managed && zone.kind === 'parking')}>{label}</option>)}
     </select></label>
     {['name', 'south', 'west', 'north', 'east'].map(field => <Field key={field}
       label={{ name: 'Название', south: 'Южная граница', west: 'Западная граница', north: 'Северная граница', east: 'Восточная граница' }[field]}
@@ -253,6 +255,10 @@ function App() {
   const [start, setStart] = useState(blank);
   const [end, setEnd] = useState(blank);
   const [parkingPoint, setParkingPoint] = useState(blank);
+  const [parkingArea, setParkingArea] = useState(null);
+  const parkingRequest = useRef(0);
+  const [rentalGps, setRentalGps] = useState(false);
+  const [rentalPositionMessage, setRentalPositionMessage] = useState('');
   const [mapTarget, setMapTarget] = useState('end');
   const [restaurantId, setRestaurantId] = useState('');
   const [foodSearch, setFoodSearch] = useState('');
@@ -286,6 +292,27 @@ function App() {
   const canTrack = Boolean(performer && !staff);
   const demoTracking = config?.demoMode === true;
 
+  useEffect(() => {
+    if (!rentalGps || !activeRental?.id || !navigator.geolocation) return;
+    let alive = true, pending = false, lastSent = 0;
+    const watch = navigator.geolocation.watchPosition(async position => {
+      if (pending || Date.now() - lastSent < 5000) return;
+      if (position.coords.accuracy > 30) { setRentalPositionMessage('Ожидаем более точную GPS-позицию'); return; }
+      pending = true; lastSent = Date.now();
+      const point = { lat: position.coords.latitude, lng: position.coords.longitude };
+      try {
+        const result = await api(`/api/rentals/${activeRental.id}/position`, { method: 'POST', body: JSON.stringify(point) });
+        if (alive) {
+          setRentalPositionMessage(result.rideAllowed ? 'GPS: катание разрешено в этой точке' : result.message);
+          setRentals(previous => previous.map(rental => rental.id === activeRental.id ? { ...rental, position: point } : rental));
+        }
+      } catch (err) { if (alive) setRentalPositionMessage(err.message); }
+      finally { pending = false; }
+    }, () => { if (alive) setRentalPositionMessage('GPS недоступен. Разрешите геопозицию и повторите'); },
+    { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
+    return () => { alive = false; navigator.geolocation.clearWatch(watch); };
+  }, [rentalGps, activeRental?.id]);
+
   const refresh = useCallback(async identity => {
     if (!identity) return;
     const token = ++refreshToken.current;
@@ -294,7 +321,8 @@ function App() {
     setLoading(true);
     try {
       const elevated = identity.roles.some(role => ['operator', 'admin'].includes(role));
-      const jobs = [api('/api/restaurants'), api('/api/scooters'), api('/api/zones'), api('/api/orders'), api('/api/rentals'), api('/api/reservations'), api('/api/tariffs'), api('/api/auth/sessions')];
+      const zoneJob = api('/api/zones').then(value => { if (token === refreshToken.current) setZones(value); return value; });
+      const jobs = [api('/api/restaurants'), api('/api/scooters'), zoneJob, api('/api/orders'), api('/api/rentals'), api('/api/reservations'), api('/api/tariffs'), api('/api/auth/sessions')];
       if (elevated) jobs.push(api('/api/operator/scooters'), api('/api/operator/zones'), api('/api/operator/tariffs'));
       if (identity.roles.includes('admin')) jobs.push(api('/api/admin/users'), api('/api/admin/audit'), api(`/api/admin/analytics${periodQuery.current}`), api('/api/admin/heatmap'), api('/api/admin/login-events'));
       const data = await Promise.all(jobs);
@@ -392,7 +420,15 @@ function App() {
   async function pickMap(latlng) {
     const target = tab === 'taxi' ? mapTarget : 'end';
     const point = { address: `Точка на карте (${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)})`, lat: latlng.lat, lng: latlng.lng };
-    if (tab === 'scooter') { setParkingPoint(point); return; }
+    if (tab === 'scooter') {
+      setParkingPoint(point); setParkingArea(null);
+      const requestId = ++parkingRequest.current;
+      try {
+        const result = await api(`/api/scooter-area?lat=${point.lat}&lng=${point.lng}${activeRental ? `&rental_id=${activeRental.id}` : ''}`);
+        if (requestId === parkingRequest.current) setParkingArea(result);
+      } catch (err) { if (requestId === parkingRequest.current) setParkingArea({ canPark: false, rideAllowed: false, message: err.message }); }
+      return;
+    }
     if (target === 'start') setStart(point); else setEnd(point);
     setQuote(null);
     try { const named = await api(`/api/reverse-geocode?lat=${latlng.lat}&lng=${latlng.lng}`); const update = target === 'start' ? setStart : setEnd; update(current => current === point ? named : current); } catch { /* Coordinates remain usable. */ }
@@ -432,12 +468,28 @@ function App() {
         {restaurant && <Card title={`Меню · ${restaurant.name}`}><label className="field"><span>Категория блюд</span><select value={foodCategory} onChange={e => setFoodCategory(e.target.value)}><option value="">Все категории</option>{categories.map(category => <option value={category} key={category}>{category}</option>)}</select></label><div className="menu-list">{visibleMenu.length ? visibleMenu.map(item => <div className="menu-row" key={item.id}><div><strong>{item.name}</strong><small>{item.category}{!item.is_available && ' · сейчас нет в наличии'}</small><span>{money(item.price)}</span></div><div className="quantity"><button type="button" onClick={() => adjustCart(item.id, -1)} aria-label={`Убрать ${item.name}`} disabled={!cart[item.id]}>−</button><b>{cart[item.id] || 0}</b><button type="button" onClick={() => adjustCart(item.id, 1)} aria-label={`Добавить ${item.name}`} disabled={!item.is_available}>+</button></div></div>) : <p className="empty">В этой категории блюд пока нет.</p>}</div></Card>}
         {lines.length > 0 && <Card title="Корзина"><p>{lines.reduce((count, line) => count + line.quantity, 0)} позиции · один ресторан</p><AddressField label="Адрес доставки" point={end} onChange={value => { setEnd(value); setQuote(null); }} /><Button onClick={getQuote} disabled={busy}>Рассчитать доставку</Button></Card>}</>}
       {quote && ['taxi', 'food'].includes(tab) && <Card title="Ваш заказ" className="quote-card"><div className="quote-total"><span>К оплате</span><strong>{money(quote.total)}</strong></div>{quote.surgeMultiplier && <p className="muted">Коэффициент спроса ×{Number(quote.surgeMultiplier)}</p>}{quote.discount > 0 && <p className="muted">Студенческая скидка: −{money(quote.discount)}</p>}{quote.distanceMeters != null && <p className="muted">{(quote.distanceMeters / 1000).toFixed(1)} км · около {Math.ceil(quote.durationSeconds / 60)} мин</p>}{quote.delivery != null && <p className="muted">Блюда {money(quote.subtotal)} · доставка {money(quote.delivery)}</p>}<p className="hint">Оплата учебная; итог проверяет сервер.</p><Button onClick={createOrder} disabled={busy}>{busy ? 'Оформляем…' : 'Подтвердить заказ'}</Button></Card>}
+      {tab === 'scooter' && <Card title="Где можно кататься">
+        <p>Катание разрешено внутри границы Астаны, кроме парков, мостов и водоёмов.</p>
+        <div className="scooter-legend"><span className="legend-city">Граница города</span><span className="legend-blocked">Ездить нельзя</span><span className="legend-parking">Парковка · 10 м</span></div>
+        <p className="hint">{loading && !zones.length ? 'Загружаем парковки…' : `${zones.filter(zone => zone.kind === 'parking').length} парковок в приложении.`} Нажмите зелёную точку, чтобы приблизить место.</p>
+        {parkingPoint.lat !== '' && <div className={`area-check ${parkingArea?.canPark ? 'allowed' : 'restricted'}`} role="status">
+          {parkingArea ? parkingArea.message : 'Проверяем выбранную точку…'}
+          {parkingArea?.nearestParking && <><p>Ближайшая: {parkingArea.nearestParking.name} · {Math.round(parkingArea.nearestParking.distanceMeters)} м</p>
+          <Button variant="quiet" onClick={() => pickMap({ lat: parkingArea.nearestParking.lat, lng: parkingArea.nearestParking.lng })}>Выбрать ближайшую парковку</Button></>}
+        </div>}
+      </Card>}
       {tab === 'scooter' && <>{!activeRental && !activeReservation && <Card title="Доступные рядом"><p className="muted">Выберите метку на карте или самокат из списка.</p>{scooters.filter(x => x.status === 'available').map(x => <button type="button" className={selectedScooter === x.id ? 'vehicle selected' : 'vehicle'} key={x.id} onClick={() => setSelectedScooter(x.id)}><strong>{x.code}</strong><span>Заряд {x.battery}%</span></button>)}{!scooters.some(x => x.status === 'available') && <p className="empty">Свободных самокатов нет.</p>}{vehicle?.status === 'available' && <Button disabled={busy} onClick={async () => { const result = await act(() => api('/api/scooters/reserve', { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ scooterId: vehicle.id }) }), 'Самокат забронирован'); if (result) setSelectedScooter(''); }}>Забронировать {vehicle.code}</Button>}</Card>}
         {activeReservation && <Card title={`Бронь · ${activeReservation.code}`}><p>До {date(activeReservation.expiresAt)}</p>{activeReservation.tariff && <p>Тариф брони: {money(activeReservation.tariff.baseFare)} + {money(activeReservation.tariff.pricePerMinute)} / мин</p>}<p className="hint">Учебный код привязан к этой брони.</p>{config?.demoMode && <Button variant="quiet" onClick={() => act(async () => { const result = await api(`/api/reservations/${activeReservation.id}/demo-qr`); setQrCode(result.qrCode); }, 'Демо-код получен')}>Показать демо-код</Button>}<Field label="Код с самоката" value={qrCode} onChange={e => setQrCode(e.target.value)} /><Button disabled={busy || !qrCode} onClick={() => act(() => api(`/api/reservations/${activeReservation.id}/start`, { method: 'POST', body: JSON.stringify({ qrCode }) }), 'Аренда началась')}>Начать аренду</Button></Card>}
-        {activeRental && <Card title={`Аренда · ${activeRental.scooterCode}`}><p>Началась {date(activeRental.startedAt)}</p><p>Прошло {Math.max(1, Math.ceil((clock - new Date(activeRental.startedAt).getTime()) / 60000))} мин</p><p className="muted">Оценка: {money(Number(activeRental.tariff?.baseFare || 0) + Math.max(1, Math.ceil((clock - new Date(activeRental.startedAt).getTime()) / 60000)) * Number(activeRental.tariff?.pricePerMinute || 0))}</p><p className="hint">Для завершения выберите точку на зелёной парковке внутри синей зоны обслуживания и вне красной зоны запрета.</p>{parkingPoint.lat !== '' && <p className="hint">Парковка: {parkingPoint.address}</p>}<Button disabled={busy || parkingPoint.lat === ''} onClick={() => act(() => api(`/api/rentals/${activeRental.id}/finish`, { method: 'POST', body: JSON.stringify({ lat: parkingPoint.lat, lng: parkingPoint.lng }) }), 'Аренда завершена, учебная оплата проведена')}>Завершить аренду</Button></Card>}
+        {activeRental && <Card title={`Аренда · ${activeRental.scooterCode}`}><p>Началась {date(activeRental.startedAt)}</p><p>Прошло {Math.max(1, Math.ceil((clock - new Date(activeRental.startedAt).getTime()) / 60000))} мин</p><p className="muted">Оценка: {money(Number(activeRental.tariff?.baseFare || 0) + Math.max(1, Math.ceil((clock - new Date(activeRental.startedAt).getTime()) / 60000)) * Number(activeRental.tariff?.pricePerMinute || 0))}</p><p className="hint">Завершение — в пределах 10 м от зелёной парковки. В парках, на мостах, на воде и за границей города кататься нельзя.</p>
+          <Button variant="quiet" onClick={() => { setRentalGps(!rentalGps); setRentalPositionMessage(rentalGps ? 'GPS выключен' : 'Ожидаем GPS-позицию'); }}>{rentalGps ? 'Выключить GPS' : 'Передавать GPS-позицию'}</Button>
+          {rentalPositionMessage && <p className="hint" role="status">{rentalPositionMessage}</p>}
+          {config?.demoMode && parkingPoint.lat !== '' && <Button variant="quiet" disabled={busy || !parkingArea?.rideAllowed} onClick={async () => {
+            const result = await act(() => api(`/api/rentals/${activeRental.id}/position`, { method: 'POST', body: JSON.stringify({ lat: parkingPoint.lat, lng: parkingPoint.lng }) }), 'Учебная позиция самоката обновлена');
+            if (result) { setParkingArea(result); setRentalPositionMessage('Учебное перемещение принято'); }
+          }}>Переместить сюда в деморежиме</Button>}{parkingPoint.lat !== '' && <p className="hint">Парковка: {parkingPoint.address}</p>}<Button disabled={busy || !parkingArea?.canPark} onClick={async () => { const result = await act(() => api(`/api/rentals/${activeRental.id}/finish`, { method: 'POST', body: JSON.stringify({ lat: parkingPoint.lat, lng: parkingPoint.lng }) }), 'Аренда завершена, учебная оплата проведена'); if (result) { setRentalGps(false); setParkingArea(null); } }}>Завершить аренду</Button></Card>}
         <Card title="Тариф"><p>{tariffs.find(x => x.service === 'scooter')?.name || 'Нет действующего тарифа'}</p><p className="muted">От {money(tariffs.find(x => x.service === 'scooter')?.baseFare)} + {money(tariffs.find(x => x.service === 'scooter')?.pricePerMinute)} / мин</p></Card></>}
       {activeOrders.length > 0 && <Card title="Активный заказ">{activeOrders.map(order => <div className="compact-order" key={order.id}><strong>{serviceName(order.type)}</strong><span>{names[order.status]}</span><small>{order.end.address}</small><b>{money(order.total)}</b></div>)}</Card>}
-    </aside><section className="map-stage" aria-label="Карта Астаны"><div className="map-heading"><div><p className="eyebrow">Астана</p><h2>Город на ладони</h2></div><span className="map-hint">{tab === 'scooter' ? 'Выберите место парковки на карте' : 'Коснитесь карты для выбора точки'}</span></div><MapContainer center={[51.129, 71.43]} zoom={13} scrollWheelZoom className="map"><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url={import.meta.env.VITE_MAP_TILES_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'} /><MapClick onPick={pickMap} /><OrderMapLayers orders={activeOrders} tab={tab} />{quote?.geometry?.coordinates && <Polyline positions={quote.geometry.coordinates.map(([lng, lat]) => [lat, lng])} pathOptions={{ color: '#287443', weight: 5, opacity: .85 }} />}{tab === 'scooter' && zones.map(zone => <GeoJSON key={zone.id} data={zone.geometry} style={zoneStyles[zone.kind]} interactive={false} />)}{tab === 'scooter' && !activeRental && !activeReservation && scooters.filter(x => x.status === 'available').map(x => <Marker key={x.id} position={[x.lat, x.lng]} icon={marker} eventHandlers={{ click: () => setSelectedScooter(x.id) }} />)}{start.lat !== '' && tab === 'taxi' && <Marker position={[start.lat, start.lng]} icon={marker} />}{tab !== 'scooter' && end.lat !== '' && <Marker position={[end.lat, end.lng]} icon={marker} />}{tab === 'scooter' && parkingPoint.lat !== '' && <Marker position={[parkingPoint.lat, parkingPoint.lng]} interactive={false} icon={marker} />}{tab === 'food' && restaurants.map(x => <Marker key={x.id} position={[x.lat, x.lng]} icon={marker} eventHandlers={{ click: () => selectRestaurant(x.id) }} />)}{activeOrders.filter(x => x.type === tab && x.performerPosition).map(x => <Marker key={x.id} position={[x.performerPosition.lat, x.performerPosition.lng]} icon={marker} />)}</MapContainer><div className="map-footer">Адреса: Nominatim · автомобильный маршрут: OSRM · карта: OpenStreetMap</div></section></main>}
+    </aside><section className="map-stage" aria-label="Карта Астаны"><div className="map-heading"><div><p className="eyebrow">Астана</p><h2>Город на ладони</h2></div><span className="map-hint">{tab === 'scooter' ? 'Выберите место парковки на карте' : 'Коснитесь карты для выбора точки'}</span></div><MapContainer center={[51.129, 71.43]} zoom={13} scrollWheelZoom className="map"><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url={import.meta.env.VITE_MAP_TILES_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'} /><MapClick onPick={pickMap} /><OrderMapLayers orders={activeOrders} tab={tab} />{quote?.geometry?.coordinates && <Polyline positions={quote.geometry.coordinates.map(([lng, lat]) => [lat, lng])} pathOptions={{ color: '#287443', weight: 5, opacity: .85 }} />}{tab === 'scooter' && <ScooterZones zones={zones} onParking={pickMap} />}{tab === 'scooter' && activeRental?.position && <CircleMarker center={[activeRental.position.lat, activeRental.position.lng]} radius={8} pathOptions={{ color: '#fff', fillColor: '#245bb2', fillOpacity: 1, weight: 2 }} />}{tab === 'scooter' && !activeRental && !activeReservation && scooters.filter(x => x.status === 'available').map(x => <Marker key={x.id} position={[x.lat, x.lng]} icon={marker} eventHandlers={{ click: () => setSelectedScooter(x.id) }} />)}{start.lat !== '' && tab === 'taxi' && <Marker position={[start.lat, start.lng]} icon={marker} />}{tab !== 'scooter' && end.lat !== '' && <Marker position={[end.lat, end.lng]} icon={marker} />}{tab === 'scooter' && parkingPoint.lat !== '' && <Marker position={[parkingPoint.lat, parkingPoint.lng]} interactive={false} icon={marker} />}{tab === 'food' && restaurants.map(x => <Marker key={x.id} position={[x.lat, x.lng]} icon={marker} eventHandlers={{ click: () => selectRestaurant(x.id) }} />)}{activeOrders.filter(x => x.type === tab && x.performerPosition).map(x => <Marker key={x.id} position={[x.performerPosition.lat, x.performerPosition.lng]} icon={marker} />)}</MapContainer><div className="map-footer">Адреса: Nominatim · автомобильный маршрут: OSRM · карта: OpenStreetMap</div></section></main>}
     {tab === 'history' && <main className="page"><div className="page-title"><div><p className="eyebrow">Ваши операции</p><h1>История</h1></div><Button variant="quiet" onClick={() => refresh(user)}>{loading ? 'Обновляем…' : 'Обновить'}</Button></div><div className="history-grid"><Card title="Заказы">{orders.length ? orders.map(order => <div className="history-item" key={order.id}><div><strong>{serviceName(order.type)}</strong><small>{date(order.createdAt)}</small><p>{order.start.address} → {order.end.address}</p>{order.items.map((item, i) => <small key={i}>{item.name} × {item.quantity} · {money(item.unitPrice)}</small>)}</div><div><span className="badge">{names[order.status]}</span><b>{money(order.total)}</b>{Number(order.surgeMultiplier) > 1 && <small>Коэффициент спроса ×{Number(order.surgeMultiplier)}</small>}{order.discount > 0 && <small>Скидка {money(order.discount)}</small>}{order.status === 'pending' && ['taxi', 'food'].includes(order.type) && <Button variant="quiet" onClick={() => status(order, 'cancelled')}>Отменить</Button>}{order.customerId === user.id && order.status === 'completed' && ['taxi', 'food'].includes(order.type) && <OrderReview order={order} busy={busy} submit={body => act(() => api(`/api/orders/${order.id}/review`, { method: 'POST', body: JSON.stringify(body) }), 'Спасибо за отзыв')} />}</div></div>) : <p className="empty">Заказов пока нет. Выберите услугу, чтобы начать.</p>}</Card><Card title="Аренды самокатов">{rentals.length ? rentals.map(rental => <div className="history-item" key={rental.id}><div><strong>{rental.scooterCode}</strong><small>{date(rental.startedAt)}</small></div><div><span className="badge">{names[rental.status]}</span><b>{rental.total ? money(rental.total) : 'В пути'}</b></div></div>) : <p className="empty">Аренд пока нет.</p>}</Card></div></main>}
     {tab === 'profile' && <main className="page narrow"><p className="eyebrow">Личный кабинет</p><h1>Профиль</h1><Card title="Ваши данные"><Field label="Имя" value={profile.fullName} onChange={e => setProfile({ ...profile, fullName: e.target.value })} /><Field label="Телефон" value={profile.phone} onChange={e => setProfile({ ...profile, phone: e.target.value })} /><p className="muted">{user.email}</p><Button disabled={busy} onClick={async () => { const result = await act(() => api('/api/profile', { method: 'PATCH', body: JSON.stringify(profile) }), 'Профиль сохранён'); if (result) setUser({ ...user, full_name: profile.fullName, phone: profile.phone }); }}>Сохранить</Button></Card>
       <Card title="Двухфакторная защита"><p className="muted">{user.two_factor_enabled ? 'Включена. При входе нужен код приложения.' : 'Можно подключить приложение с одноразовыми кодами.'}</p>{!user.two_factor_enabled && !twoFactorSecret && <Button variant="quiet" onClick={() => act(async () => { const result = await api('/api/auth/2fa/setup', { method: 'POST' }); setTwoFactorSecret(result.secret); })}>Настроить</Button>}{twoFactorSecret && <p className="hint">Добавьте в приложение-аутентификатор секрет: <strong>{twoFactorSecret}</strong></p>}{(twoFactorSecret || user.two_factor_enabled) && <><Field label="Код приложения" value={twoFactorCode} onChange={e => setTwoFactorCode(e.target.value)} /><Button onClick={async () => { const result = await act(() => api(user.two_factor_enabled ? '/api/auth/2fa/disable' : '/api/auth/2fa/enable', { method: 'POST', body: JSON.stringify({ code: twoFactorCode }) }), 'Настройка защиты сохранена'); if (result) { setUser({ ...user, two_factor_enabled: !user.two_factor_enabled }); setTwoFactorSecret(''); setTwoFactorCode(''); } }}>{user.two_factor_enabled ? 'Отключить' : 'Включить'}</Button></>}</Card>

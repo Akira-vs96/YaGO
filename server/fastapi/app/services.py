@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from .auth import User, require
 from .db import get_db, row_dict
 from .events import publish
+from .geofences import check_area, require_area
 
 router = APIRouter(prefix="/api", tags=["services"])
 DB = Annotated[Session, Depends(get_db)]
@@ -440,9 +441,27 @@ def scooters(db: DB, user: User):
 
 @router.get("/zones")
 def zones(db: DB):
-    return [{"id": str(r["id"]), "name": r["name"], "kind": r["kind"], "geometry": json.loads(r["geometry"])}
-        for r in many(db, """SELECT id,name,kind,ST_AsGeoJSON(boundary) geometry
+    return [{"id": str(r["id"]), "name": r["name"], "kind": r["kind"], "category": r["category"],
+             "managed": r["managed"], "radiusMeters": r["radius_m"],
+             "center": [r["center_lng"], r["center_lat"]] if r["center_lat"] is not None else None,
+             "geometry": json.loads(r["geometry"])}
+        for r in many(db, """SELECT id,name,kind,category,managed,radius_m,ST_Y(center) center_lat,
+            ST_X(center) center_lng,ST_AsGeoJSON(ST_SimplifyPreserveTopology(boundary,0.00002),6) geometry
             FROM parking_zones WHERE active ORDER BY CASE kind WHEN 'service' THEN 0 WHEN 'parking' THEN 1 ELSE 2 END,name""")]
+
+
+@router.get('/scooter-area')
+def scooter_area(user: User, db: DB, lat: float = Query(ge=-90, le=90), lng: float = Query(ge=-180, le=180),
+                 rental_id: str | None = None):
+    previous = None
+    if rental_id:
+        rental = one(db, "SELECT * FROM scooter_rentals WHERE id=:id AND customer_id=:user AND status='active'",
+                     id=rental_id, user=user['id'])
+        if not rental:
+            raise HTTPException(404, 'Активная аренда не найдена')
+        if rental['last_lat'] is not None:
+            previous = (rental['last_lat'], rental['last_lng'])
+    return check_area(db, lat, lng, previous)
 
 
 def rental_view(db, rental_id):
@@ -459,6 +478,8 @@ def rental_view(db, rental_id):
             "tariff": {"id": str(row["tariff_id"]), "name": row["tariff_name"],
                        "baseFare": str(row["base_fare"]), "pricePerMinute": str(row["price_per_minute"])},
             "startedAt": row["started_at"], "endedAt": row["ended_at"],
+            "position": {"lat": float(row['last_lat']), "lng": float(row['last_lng'])}
+                if row['last_lat'] is not None else None,
             "durationSeconds": duration, "total": str(row["total_amount"]) if row["total_amount"] is not None else None}
 
 
@@ -498,6 +519,7 @@ def reserve(body: ReserveInput, user: User, db: DB,
     scooter = one(db, "SELECT * FROM scooters WHERE id=:id FOR UPDATE", id=body.scooterId)
     if not scooter or scooter["status"] != "available":
         raise HTTPException(409, "Самокат недоступен")
+    require_area(db, scooter['lat'], scooter['lng'])
     if one(db, "SELECT 1 FROM scooter_reservations WHERE customer_id=:user AND status='active'", user=user["id"]) or \
        one(db, "SELECT 1 FROM scooter_rentals WHERE customer_id=:user AND status='active'", user=user["id"]):
         raise HTTPException(409, "У вас уже есть бронь или аренда")
@@ -572,11 +594,14 @@ def start_rental(reservation_id: str, body: StartInput, user: User, db: DB):
         raise HTTPException(409, "Срок бронирования истёк")
     # Bookings from before migration 007 had no saved tariff.
     tariff_id = reservation["tariff_id"] or active_tariff(db, "scooter", lock=True)["id"]
+    require_area(db, scooter['lat'], scooter['lng'])
     rental_id = db.execute(text("""INSERT INTO scooter_rentals(reservation_id,scooter_id,customer_id,tariff_id)
         VALUES (:reservation,:scooter,:user,:tariff) RETURNING id"""),
         {"reservation": reservation_id, "scooter": scooter["id"], "user": user["id"], "tariff": tariff_id}).scalar_one()
     db.execute(text("UPDATE scooter_reservations SET status='started' WHERE id=:id"), {"id": reservation_id})
     db.execute(text("UPDATE scooters SET status='in_use' WHERE id=:id"), {"id": scooter["id"]})
+    db.execute(text('UPDATE scooter_rentals SET last_lat=:lat,last_lng=:lng,position_at=now() WHERE id=:id'),
+               {'lat': scooter['lat'], 'lng': scooter['lng'], 'id': rental_id})
     db.execute(text("INSERT INTO rental_status_history(rental_id,to_status,actor_id) VALUES (:id,'active',:user)"),
         {"id": rental_id, "user": user["id"]})
     audit(db, user["id"], "rental_start", "rental", rental_id)
@@ -589,6 +614,23 @@ class EndInput(BaseModel):
     lng: float = Field(ge=-180, le=180)
 
 
+@router.post('/rentals/{rental_id}/position')
+def rental_position(rental_id: str, body: EndInput, user: User, db: DB):
+    rental = one(db, "SELECT * FROM scooter_rentals WHERE id=:id FOR UPDATE", id=rental_id)
+    if not rental or str(rental['customer_id']) != user['id']:
+        raise HTTPException(404, 'Аренда не найдена')
+    if rental['status'] != 'active':
+        raise HTTPException(409, 'Аренда уже завершена')
+    previous = (rental['last_lat'], rental['last_lng']) if rental['last_lat'] is not None else None
+    area = require_area(db, body.lat, body.lng, previous)
+    db.execute(text('UPDATE scooter_rentals SET last_lat=:lat,last_lng=:lng,position_at=now() WHERE id=:id'),
+               {'lat': body.lat, 'lng': body.lng, 'id': rental_id})
+    db.execute(text('UPDATE scooters SET lat=:lat,lng=:lng WHERE id=:id'),
+               {'lat': body.lat, 'lng': body.lng, 'id': rental['scooter_id']})
+    db.commit()
+    return {'position': body.model_dump(), **area}
+
+
 @router.post("/rentals/{rental_id}/finish")
 def finish_rental(rental_id: str, body: EndInput, user: User, db: DB):
     rental = one(db, "SELECT * FROM scooter_rentals WHERE id=:id FOR UPDATE", id=rental_id)
@@ -596,17 +638,8 @@ def finish_rental(rental_id: str, body: EndInput, user: User, db: DB):
         raise HTTPException(404, "Аренда не найдена")
     if rental["status"] == "completed":
         return rental_view(db, rental_id)
-    coverage = one(db, """SELECT
-        count(*) FILTER (WHERE kind='service') > 0 AS in_service,
-        count(*) FILTER (WHERE kind='parking') > 0 AS in_parking,
-        count(*) FILTER (WHERE kind='no_parking') > 0 AS prohibited
-        FROM parking_zones WHERE active
-        AND ST_Covers(boundary, ST_SetSRID(ST_MakePoint(:lng,:lat),4326))""",
-        lng=body.lng, lat=body.lat)
-    if coverage["prohibited"]:
-        raise HTTPException(409, "В этой точке парковка запрещена. Выберите другое место")
-    if not coverage["in_service"] or not coverage["in_parking"]:
-        raise HTTPException(409, "Выберите разрешённую парковку внутри зоны обслуживания")
+    previous = (rental['last_lat'], rental['last_lng']) if rental['last_lat'] is not None else None
+    require_area(db, body.lat, body.lng, previous, parking=True)
     tariff = one(db, "SELECT base_fare,price_per_minute FROM tariffs WHERE id=:id", id=rental["tariff_id"])
     now = datetime.now(timezone.utc)
     minutes = max(1, int((Decimal(str((now-rental["started_at"]).total_seconds())) / 60).to_integral_value(rounding=ROUND_CEILING)))
@@ -732,7 +765,7 @@ def create_scooter(body: ScooterCreate, user: User, db: DB):
 
 class ZoneInput(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    kind: Literal["service", "parking", "no_parking"] = "parking"
+    kind: Literal["service", "parking", "no_parking", "no_ride"] = "parking"
     south: float = Field(ge=-90, le=90)
     west: float = Field(ge=-180, le=180)
     north: float = Field(ge=-90, le=90)
@@ -740,7 +773,7 @@ class ZoneInput(BaseModel):
 
 
 class ZoneUpdate(ZoneInput):
-    kind: Literal["service", "parking", "no_parking"] | None = None
+    kind: Literal["service", "parking", "no_parking", "no_ride"] | None = None
     active: bool
 
 
@@ -748,19 +781,21 @@ class ZoneUpdate(ZoneInput):
 def operator_zones(user: User, db: DB):
     require(user, "operator", "admin")
     return [{"id": str(r["id"]), "name": r["name"], "active": r["active"], "kind": r["kind"],
-             "geometry": json.loads(r["geometry"])} for r in many(db,
-        "SELECT id,name,active,kind,ST_AsGeoJSON(boundary) geometry FROM parking_zones ORDER BY name")]
+             "managed": r['managed'], "geometry": json.loads(r["geometry"])} for r in many(db,
+        "SELECT id,name,active,kind,managed,ST_AsGeoJSON(boundary) geometry FROM parking_zones ORDER BY name")]
 
 
 @router.post("/operator/zones", status_code=201)
 def create_zone(body: ZoneInput, user: User, db: DB):
     require(user, "operator", "admin")
+    if body.kind == 'parking' and one(db, "SELECT 1 FROM parking_zones WHERE active AND managed AND kind='parking' LIMIT 1"):
+        raise HTTPException(409, 'Сеть из 100 парковок по 10 м обновляется импортом городской карты')
     if body.north <= body.south or body.east <= body.west:
         raise HTTPException(422, "Неверные границы зоны")
     if one(db, "SELECT 1 FROM parking_zones WHERE name=:name", name=body.name):
         raise HTTPException(409, "Зона с этим названием уже есть")
     zone_id = db.execute(text("""INSERT INTO parking_zones(name,kind,boundary)
-        VALUES (:name,:kind,ST_MakeEnvelope(:west,:south,:east,:north,4326)) RETURNING id"""),
+        VALUES (:name,:kind,ST_Multi(ST_MakeEnvelope(:west,:south,:east,:north,4326))) RETURNING id"""),
         body.model_dump()).scalar_one()
     audit(db, user["id"], "zone_create", "parking_zone", zone_id)
     db.commit()
@@ -770,6 +805,11 @@ def create_zone(body: ZoneInput, user: User, db: DB):
 @router.patch("/operator/zones/{zone_id}/status")
 def zone_status(zone_id: str, body: RestaurantStatus, user: User, db: DB):
     require(user, "operator", "admin")
+    if one(db, 'SELECT 1 FROM parking_zones WHERE id=:id AND managed', id=zone_id):
+        raise HTTPException(409, 'Зона городской карты обновляется импортом геоданных')
+    if body.active and one(db, "SELECT 1 FROM parking_zones WHERE id=:id AND kind='parking'", id=zone_id) and \
+       one(db, "SELECT 1 FROM parking_zones WHERE active AND managed AND kind='parking' LIMIT 1"):
+        raise HTTPException(409, 'Сеть из 100 парковок по 10 м обновляется импортом городской карты')
     updated = db.execute(text("UPDATE parking_zones SET active=:active WHERE id=:id"),
                          {"active": body.active, "id": zone_id})
     if not updated.rowcount:
@@ -782,12 +822,18 @@ def zone_status(zone_id: str, body: RestaurantStatus, user: User, db: DB):
 @router.patch("/operator/zones/{zone_id}")
 def edit_zone(zone_id: str, body: ZoneUpdate, user: User, db: DB):
     require(user, "operator", "admin")
+    if one(db, 'SELECT 1 FROM parking_zones WHERE id=:id AND managed', id=zone_id):
+        raise HTTPException(409, 'Границы городской карты обновляются импортом геоданных')
+    is_parking = body.kind == 'parking' or (body.kind is None and one(db,
+        "SELECT 1 FROM parking_zones WHERE id=:id AND kind='parking'", id=zone_id))
+    if body.active and is_parking and one(db, "SELECT 1 FROM parking_zones WHERE active AND managed AND kind='parking' LIMIT 1"):
+        raise HTTPException(409, 'Сеть из 100 парковок по 10 м обновляется импортом городской карты')
     if body.north <= body.south or body.east <= body.west:
         raise HTTPException(422, "Неверные границы зоны")
     if one(db, "SELECT 1 FROM parking_zones WHERE name=:name AND id<>:id", name=body.name, id=zone_id):
         raise HTTPException(409, "Зона с этим названием уже есть")
     updated = db.execute(text("""UPDATE parking_zones SET name=:name,active=:active,kind=COALESCE(:kind,kind),
-        boundary=ST_MakeEnvelope(:west,:south,:east,:north,4326) WHERE id=:id"""),
+        boundary=ST_Multi(ST_MakeEnvelope(:west,:south,:east,:north,4326)) WHERE id=:id"""),
         {**body.model_dump(), "id": zone_id})
     if not updated.rowcount:
         raise HTTPException(404, "Зона не найдена")
@@ -799,9 +845,11 @@ def edit_zone(zone_id: str, body: ZoneUpdate, user: User, db: DB):
 @router.delete("/operator/zones/{zone_id}")
 def delete_zone(zone_id: str, user: User, db: DB):
     require(user, "operator", "admin")
-    zone = one(db, "SELECT active FROM parking_zones WHERE id=:id FOR UPDATE", id=zone_id)
+    zone = one(db, "SELECT active,managed FROM parking_zones WHERE id=:id FOR UPDATE", id=zone_id)
     if not zone:
         raise HTTPException(404, "Зона не найдена")
+    if zone['managed']:
+        raise HTTPException(409, 'Зона городской карты обновляется импортом геоданных')
     if zone["active"]:
         raise HTTPException(409, "Сначала архивируйте зону")
     db.execute(text("DELETE FROM parking_zones WHERE id=:id"), {"id": zone_id})

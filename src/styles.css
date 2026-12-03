@@ -36,6 +36,7 @@ h2 { font-size: 1.05rem; letter-spacing: -.015em }
 .connection.on { background: #4e9d3d }
 .workspace { display: grid; grid-template-columns: minmax(330px, 410px) minmax(0, 1fr); min-height: calc(100dvh - 76px) }
 .service-panel { padding: 28px 22px 80px 28px; overflow-y: auto; max-height: calc(100dvh - 76px); background: #f8faf6; border-right: 1px solid var(--line) }
+.service-panel h1 { font-size: clamp(1.6rem, 2.2vw, 2rem); overflow-wrap: anywhere; }
 .intro { font-size: .88rem; line-height: 1.5 }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; margin: 18px 0; box-shadow: var(--shadow); min-width: 0 }
 .card h2 { margin-bottom: 15px }
@@ -151,3 +152,12 @@ h2 { font-size: 1.05rem; letter-spacing: -.015em }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important }
 }
+.city-map-button { position: absolute; z-index: 1000; right: 12px; top: 12px; padding: 10px 14px; background: white; color: #244d83; border: 1px solid #c2cbd6; border-radius: 6px; box-shadow: 0 2px 8px #0002; cursor: pointer; font: inherit; }
+.scooter-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; }
+.scooter-legend span::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 50%; }
+.legend-city::before { background: #315ea0; }
+.legend-blocked::before { background: #b43636; }
+.legend-parking::before { background: #27803c; }
+.area-check { margin-top: 12px; padding-top: 12px; border-top: 1px solid #ddd; font-size: 14px; }
+.area-check.allowed { color: #22682e; }
+.area-check.restricted { color: #923128; }
