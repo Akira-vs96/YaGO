@@ -1,6 +1,8 @@
 """PostgreSQL/PostGIS integration smoke test. Run only against an isolated demo DB."""
 from uuid import uuid4
 from decimal import Decimal
+from datetime import datetime
+from math import ceil
 import time
 from concurrent.futures import ThreadPoolExecutor
 import asyncio
@@ -232,7 +234,12 @@ with TestClient(app) as customer, TestClient(app) as other, TestClient(app) as o
     assert check(request(customer, "GET", "/api/rentals"), 200)[0]["status"] == "active"
     finished = check(request(customer, "POST", f"/api/rentals/{rental['id']}/finish", point_a), 200)
     assert finished["status"] == "completed"
-    expected_total = Decimal(old_rate["baseFare"]) + Decimal(old_rate["pricePerMinute"])
+    # Remote databases may take more than a minute to run the parking checks.
+    # Verify the bill against recorded timestamps instead of wall-clock speed.
+    elapsed = (datetime.fromisoformat(finished["endedAt"]) -
+               datetime.fromisoformat(finished["startedAt"])).total_seconds()
+    expected_total = (Decimal(old_rate["baseFare"]) +
+                      max(1, ceil(elapsed / 60)) * Decimal(old_rate["pricePerMinute"]))
     assert Decimal(finished["total"]) == expected_total
     assert finished["tariff"]["id"] == old_rate["id"]
     assert request(customer, "DELETE", f"/api/operator/tariffs/{new_rate['id']}").status_code == 403
@@ -310,9 +317,10 @@ with TestClient(app) as customer, TestClient(app) as other, TestClient(app) as o
     wrong_code = next(f"{n:06d}" for n in range(4) if not valid_totp(setup["secret"], f"{n:06d}"))
     assert request(other, "POST", "/api/auth/verify-2fa", {"code": wrong_code}).status_code == 401
     assert request(other, "GET", "/api/auth/me").status_code == 401
-    check(request(other, "POST", "/api/auth/verify-2fa", {"code": code}), 200)
+    verification_code = totp(setup["secret"], int(time.time() // 30))
+    check(request(other, "POST", "/api/auth/verify-2fa", {"code": verification_code}), 200)
     assert request(other, "GET", "/api/auth/me").status_code == 200
-    assert request(other, "POST", "/api/auth/verify-2fa", {"code": code}).status_code == 401
+    assert request(other, "POST", "/api/auth/verify-2fa", {"code": verification_code}).status_code == 401
     check_access(request, check, customer, operator, admin, suffix)
     check_orders(request, check, customer, operator, taxi)
     check_fleet(request, check, customer, operator, vehicle, point_a)

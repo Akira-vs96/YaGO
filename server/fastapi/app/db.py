@@ -8,7 +8,11 @@ from sqlalchemy.orm import sessionmaker
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://yago:yago@localhost:5432/yago")
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+engine = create_engine(
+    DATABASE_URL, pool_pre_ping=True, pool_recycle=300,
+    connect_args={"connect_timeout": 10, "keepalives": 1, "keepalives_idle": 30,
+                  "keepalives_interval": 10, "keepalives_count": 3},
+)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
 
