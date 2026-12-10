@@ -1,0 +1,19 @@
+{
+  "schema_version": 11,
+  "public_tables": 27,
+  "postgis_version": "3.6.4",
+  "active_managed_zones": 1141,
+  "parking_count": 100,
+  "parking_min_radius": 10,
+  "parking_max_radius": 10,
+  "slow_zone_records": 1,
+  "no_ride_records": 1039,
+  "available_scooters": 3,
+  "orders": 4,
+  "rentals": 4,
+  "prepared_date": "2026-12-10",
+  "source_commit": "1ee6098",
+  "method": "read-only SQL and browser observations",
+  "screenshot_date": "2026-12-10",
+  "previous_tests_date": "2026-12-03"
+}
