@@ -87,8 +87,8 @@ def order_view(db, order_id):
                 "lat": float(order["dropoff_lat_snapshot"] if order["dropoff_lat_snapshot"] is not None else order["dropoff_lat"]),
                 "lng": float(order["dropoff_lng_snapshot"] if order["dropoff_lng_snapshot"] is not None else order["dropoff_lng"])},
         "createdAt": order["created_at"],
-        "items": [{"name": r["item_name_snapshot"], "quantity": r["quantity"], "unitPrice": str(r["unit_price"])}
-                  for r in many(db, "SELECT item_name_snapshot,quantity,unit_price FROM order_items WHERE order_id=:id ORDER BY id", id=order_id)],
+        "items": [{"menuItemId": str(r["menu_item_id"]), "name": r["item_name_snapshot"], "quantity": r["quantity"], "unitPrice": str(r["unit_price"])}
+                  for r in many(db, "SELECT menu_item_id,item_name_snapshot,quantity,unit_price FROM order_items WHERE order_id=:id ORDER BY id", id=order_id)],
     }
 
 

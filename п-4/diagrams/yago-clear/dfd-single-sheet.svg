@@ -1,0 +1,181 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1800' height='2200' viewBox='0 0 1800 2200' role='img'><title>DFD деңгейі 1</title><rect width='1800' height='2200' fill='white'/>
+<text x='50' y='62' font-family='Arial, sans-serif' font-size='32' font-weight='normal' text-anchor='start' fill='#23364D'>DFD · YaGo: клиент сұранымынан қызмет нәтижесіне дейін</text>
+<text x='50' y='107' font-family='Arial, sans-serif' font-size='22' font-weight='normal' text-anchor='start' fill='#23364D'>Такси · жеткізу · самокат / велосипед жалдау | 1-деңгей · жобалық модель</text>
+<text x='50' y='178' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='start' fill='#23364D'>ҚАТЫСУШЫЛАР МЕН СЫРТҚЫ ЖҮЙЕЛЕР</text>
+<text x='720' y='178' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='start' fill='#23364D'>ДЕРЕКТЕРДІ ӨҢДЕУ ПРОЦЕСТЕРІ</text>
+<text x='1420' y='178' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='start' fill='#23364D'>ДЕРЕКТЕР ҚОЙМАЛАРЫ</text>
+<rect x='720' y='240' width='360' height='180' rx='18' fill='#EAF7F6' stroke='#23364D' stroke-width='2'/>
+<text x='900' y='324' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>1.0</text>
+<text x='900' y='352' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Пайдаланушыны тексеру</text>
+<rect x='720' y='540' width='360' height='180' rx='18' fill='#EAF7F6' stroke='#23364D' stroke-width='2'/>
+<text x='900' y='610' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>2.0</text>
+<text x='900' y='638' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Сұранымды тексеру</text>
+<text x='900' y='666' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>және қабылдау</text>
+<rect x='720' y='840' width='360' height='180' rx='18' fill='#EAF7F6' stroke='#23364D' stroke-width='2'/>
+<text x='900' y='910' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>3.0</text>
+<text x='900' y='938' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Бағыт пен</text>
+<text x='900' y='966' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>ресурсты таңдау</text>
+<rect x='720' y='1140' width='360' height='200' rx='18' fill='#EAF7F6' stroke='#23364D' stroke-width='2'/>
+<text x='900' y='1220' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>4.0</text>
+<text x='900' y='1248' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Қызметті орындау,</text>
+<text x='900' y='1276' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>мәртебені жаңарту</text>
+<rect x='720' y='1460' width='360' height='180' rx='18' fill='#EAF7F6' stroke='#23364D' stroke-width='2'/>
+<text x='900' y='1530' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>5.0</text>
+<text x='900' y='1558' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Нәтижені сақтау</text>
+<text x='900' y='1586' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>және қызметті аяқтау</text>
+<rect x='720' y='1800' width='360' height='170' rx='18' fill='#EAF7F6' stroke='#23364D' stroke-width='2'/>
+<text x='900' y='1865' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>6.0</text>
+<text x='900' y='1893' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Тарифтер мен паркті</text>
+<text x='900' y='1921' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>басқару</text>
+<rect x='50' y='285' width='300' height='90' rx='0' fill='#F3F6FA' stroke='#23364D' stroke-width='2'/>
+<text x='200' y='324' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>E1 · Клиент</text>
+<text x='200' y='352' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Жүйеге кіру</text>
+<rect x='50' y='585' width='300' height='90' rx='0' fill='#F3F6FA' stroke='#23364D' stroke-width='2'/>
+<text x='200' y='624' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>E1 · Клиент</text>
+<text x='200' y='652' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Қызметке сұраным</text>
+<rect x='50' y='1505' width='300' height='90' rx='0' fill='#F3F6FA' stroke='#23364D' stroke-width='2'/>
+<text x='200' y='1544' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>E1 · Клиент</text>
+<text x='200' y='1572' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Қызмет нәтижесі</text>
+<rect x='50' y='850' width='300' height='150' rx='0' fill='#F3F6FA' stroke='#23364D' stroke-width='2'/>
+<text x='200' y='919' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>E4 · OSRM</text>
+<text x='200' y='947' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Маршрут сервисі</text>
+<rect x='50' y='1135' width='300' height='90' rx='0' fill='#F3F6FA' stroke='#23364D' stroke-width='2'/>
+<text x='200' y='1174' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>E5 · Құлып эмуляторы</text>
+<text x='200' y='1202' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Самокат / велосипед</text>
+<rect x='50' y='1265' width='300' height='90' rx='0' fill='#F3F6FA' stroke='#23364D' stroke-width='2'/>
+<text x='200' y='1304' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>E2 · Орындаушы</text>
+<text x='200' y='1332' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Жүргізуші / курьер / оператор</text>
+<rect x='50' y='1840' width='300' height='90' rx='0' fill='#F3F6FA' stroke='#23364D' stroke-width='2'/>
+<text x='200' y='1879' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>E3 · Әкімші</text>
+<text x='200' y='1907' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Тарифтер мен парк</text>
+<line x1='1420' y1='260' x2='1750' y2='260' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='400' x2='1750' y2='400' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='260' x2='1420' y2='400' stroke='#23364D' stroke-width='2'/>
+<text x='1585' y='310' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>D1</text>
+<text x='1585' y='338' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Пайдаланушылар,</text>
+<text x='1585' y='366' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>сессиялар</text>
+<line x1='1420' y1='815' x2='1750' y2='815' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='900' x2='1750' y2='900' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='815' x2='1420' y2='900' stroke='#23364D' stroke-width='2'/>
+<text x='1585' y='851.5' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>D2</text>
+<text x='1585' y='879.5' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Тарифтер, техника, геозоналар</text>
+<line x1='1420' y1='955' x2='1750' y2='955' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='1040' x2='1750' y2='1040' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='955' x2='1420' y2='1040' stroke='#23364D' stroke-width='2'/>
+<text x='1585' y='991.5' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>D3</text>
+<text x='1585' y='1019.5' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Тапсырыстар мен жалдаулар</text>
+<line x1='1420' y1='1200' x2='1750' y2='1200' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='1285' x2='1750' y2='1285' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='1200' x2='1420' y2='1285' stroke='#23364D' stroke-width='2'/>
+<text x='1585' y='1236.5' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>D3</text>
+<text x='1585' y='1264.5' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Тапсырыстар мен жалдаулар</text>
+<line x1='1420' y1='1435' x2='1750' y2='1435' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='1520' x2='1750' y2='1520' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='1435' x2='1420' y2='1520' stroke='#23364D' stroke-width='2'/>
+<text x='1585' y='1471.5' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>D3</text>
+<text x='1585' y='1499.5' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Тапсырыстар мен жалдаулар</text>
+<line x1='1420' y1='1590' x2='1750' y2='1590' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='1675' x2='1750' y2='1675' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='1590' x2='1420' y2='1675' stroke='#23364D' stroke-width='2'/>
+<text x='1585' y='1626.5' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>D4</text>
+<text x='1585' y='1654.5' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Оқиғалар мен қызмет тарихы</text>
+<line x1='1420' y1='1840' x2='1750' y2='1840' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='1925' x2='1750' y2='1925' stroke='#23364D' stroke-width='2'/>
+<line x1='1420' y1='1840' x2='1420' y2='1925' stroke='#23364D' stroke-width='2'/>
+<text x='1585' y='1876.5' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>D2</text>
+<text x='1585' y='1904.5' font-family='Arial, sans-serif' font-size='20' font-weight='normal' text-anchor='middle' fill='#23364D'>Тарифтер, техника, геозоналар</text>
+<line x1='350' y1='330' x2='720' y2='330' stroke='#087F8C' stroke-width='2'/>
+<line x1='720' y1='330' x2='710' y2='325' stroke='#087F8C' stroke-width='2'/>
+<line x1='720' y1='330' x2='710' y2='335' stroke='#087F8C' stroke-width='2'/>
+<text x='535' y='318' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Тіркелу / кіру деректері</text>
+<line x1='1420' y1='285' x2='1080' y2='285' stroke='#087F8C' stroke-width='2'/>
+<line x1='1080' y1='285' x2='1090' y2='280' stroke='#087F8C' stroke-width='2'/>
+<line x1='1080' y1='285' x2='1090' y2='290' stroke='#087F8C' stroke-width='2'/>
+<text x='1250' y='273' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Сессия және рөлдер</text>
+<line x1='1080' y1='375' x2='1420' y2='375' stroke='#087F8C' stroke-width='2'/>
+<line x1='1420' y1='375' x2='1410' y2='370' stroke='#087F8C' stroke-width='2'/>
+<line x1='1420' y1='375' x2='1410' y2='380' stroke='#087F8C' stroke-width='2'/>
+<text x='1250' y='363' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Пайдаланушы / сессия жазбасы</text>
+<line x1='900' y1='420' x2='900' y2='540' stroke='#087F8C' stroke-width='2'/>
+<line x1='900' y1='540' x2='895' y2='530' stroke='#087F8C' stroke-width='2'/>
+<line x1='900' y1='540' x2='905' y2='530' stroke='#087F8C' stroke-width='2'/>
+<text x='922' y='486' font-family='Arial, sans-serif' font-size='19' font-weight='normal' text-anchor='start' fill='#23364D'>Тексерілген сессия</text>
+<line x1='350' y1='630' x2='720' y2='630' stroke='#087F8C' stroke-width='2'/>
+<line x1='720' y1='630' x2='710' y2='625' stroke='#087F8C' stroke-width='2'/>
+<line x1='720' y1='630' x2='710' y2='635' stroke='#087F8C' stroke-width='2'/>
+<text x='535' y='618' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Қызмет, мекенжай, себет / QR</text>
+<line x1='900' y1='720' x2='900' y2='840' stroke='#087F8C' stroke-width='2'/>
+<line x1='900' y1='840' x2='895' y2='830' stroke='#087F8C' stroke-width='2'/>
+<line x1='900' y1='840' x2='905' y2='830' stroke='#087F8C' stroke-width='2'/>
+<text x='922' y='786' font-family='Arial, sans-serif' font-size='19' font-weight='normal' text-anchor='start' fill='#23364D'>Тексерілген тапсырыс</text>
+<line x1='720' y1='880' x2='350' y2='880' stroke='#087F8C' stroke-width='2'/>
+<line x1='350' y1='880' x2='360' y2='875' stroke='#087F8C' stroke-width='2'/>
+<line x1='350' y1='880' x2='360' y2='885' stroke='#087F8C' stroke-width='2'/>
+<text x='535' y='868' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Маршрут сұранымы</text>
+<line x1='350' y1='970' x2='720' y2='970' stroke='#087F8C' stroke-width='2'/>
+<line x1='720' y1='970' x2='710' y2='965' stroke='#087F8C' stroke-width='2'/>
+<line x1='720' y1='970' x2='710' y2='975' stroke='#087F8C' stroke-width='2'/>
+<text x='535' y='958' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Бағыт, қашықтық, уақыт</text>
+<line x1='1420' y1='865' x2='1080' y2='865' stroke='#087F8C' stroke-width='2'/>
+<line x1='1080' y1='865' x2='1090' y2='860' stroke='#087F8C' stroke-width='2'/>
+<line x1='1080' y1='865' x2='1090' y2='870' stroke='#087F8C' stroke-width='2'/>
+<text x='1250' y='853' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Тариф, қолжетімді ресурс</text>
+<line x1='1080' y1='990' x2='1420' y2='990' stroke='#087F8C' stroke-width='2'/>
+<line x1='1420' y1='990' x2='1410' y2='985' stroke='#087F8C' stroke-width='2'/>
+<line x1='1420' y1='990' x2='1410' y2='995' stroke='#087F8C' stroke-width='2'/>
+<text x='1250' y='978' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Бронь / жалдау жазбасы</text>
+<line x1='900' y1='1020' x2='900' y2='1140' stroke='#087F8C' stroke-width='2'/>
+<line x1='900' y1='1140' x2='895' y2='1130' stroke='#087F8C' stroke-width='2'/>
+<line x1='900' y1='1140' x2='905' y2='1130' stroke='#087F8C' stroke-width='2'/>
+<text x='922' y='1086' font-family='Arial, sans-serif' font-size='19' font-weight='normal' text-anchor='start' fill='#23364D'>Тағайындалған қызмет</text>
+<line x1='720' y1='1155' x2='350' y2='1155' stroke='#087F8C' stroke-width='2'/>
+<line x1='350' y1='1155' x2='360' y2='1150' stroke='#087F8C' stroke-width='2'/>
+<line x1='350' y1='1155' x2='360' y2='1160' stroke='#087F8C' stroke-width='2'/>
+<text x='535' y='1143' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Құлыпты ашу / жабу командасы</text>
+<line x1='350' y1='1210' x2='720' y2='1210' stroke='#087F8C' stroke-width='2'/>
+<line x1='720' y1='1210' x2='710' y2='1205' stroke='#087F8C' stroke-width='2'/>
+<line x1='720' y1='1210' x2='710' y2='1215' stroke='#087F8C' stroke-width='2'/>
+<text x='535' y='1198' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Құлып жауабы, телеметрия</text>
+<line x1='720' y1='1280' x2='350' y2='1280' stroke='#087F8C' stroke-width='2'/>
+<line x1='350' y1='1280' x2='360' y2='1275' stroke='#087F8C' stroke-width='2'/>
+<line x1='350' y1='1280' x2='360' y2='1285' stroke='#087F8C' stroke-width='2'/>
+<text x='535' y='1268' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Орындау тапсырмасы</text>
+<line x1='350' y1='1330' x2='720' y2='1330' stroke='#087F8C' stroke-width='2'/>
+<line x1='720' y1='1330' x2='710' y2='1325' stroke='#087F8C' stroke-width='2'/>
+<line x1='720' y1='1330' x2='710' y2='1335' stroke='#087F8C' stroke-width='2'/>
+<text x='535' y='1318' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Мәртебе және координаттар</text>
+<line x1='1080' y1='1245' x2='1420' y2='1245' stroke='#087F8C' stroke-width='2'/>
+<line x1='1420' y1='1245' x2='1410' y2='1240' stroke='#087F8C' stroke-width='2'/>
+<line x1='1420' y1='1245' x2='1410' y2='1250' stroke='#087F8C' stroke-width='2'/>
+<text x='1250' y='1233' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Мәртебе және орын деректері</text>
+<line x1='900' y1='1340' x2='900' y2='1460' stroke='#087F8C' stroke-width='2'/>
+<line x1='900' y1='1460' x2='895' y2='1450' stroke='#087F8C' stroke-width='2'/>
+<line x1='900' y1='1460' x2='905' y2='1450' stroke='#087F8C' stroke-width='2'/>
+<text x='922' y='1406' font-family='Arial, sans-serif' font-size='19' font-weight='normal' text-anchor='start' fill='#23364D'>Аяқталған қызмет, құн</text>
+<line x1='1420' y1='1480' x2='1080' y2='1480' stroke='#087F8C' stroke-width='2'/>
+<line x1='1080' y1='1480' x2='1090' y2='1475' stroke='#087F8C' stroke-width='2'/>
+<line x1='1080' y1='1480' x2='1090' y2='1485' stroke='#087F8C' stroke-width='2'/>
+<text x='1250' y='1468' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Тапсырыс мәртебесі</text>
+<line x1='1080' y1='1620' x2='1420' y2='1620' stroke='#087F8C' stroke-width='2'/>
+<line x1='1420' y1='1620' x2='1410' y2='1615' stroke='#087F8C' stroke-width='2'/>
+<line x1='1420' y1='1620' x2='1410' y2='1625' stroke='#087F8C' stroke-width='2'/>
+<text x='1250' y='1608' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Қорытынды жазба</text>
+<line x1='720' y1='1550' x2='350' y2='1550' stroke='#087F8C' stroke-width='2'/>
+<line x1='350' y1='1550' x2='360' y2='1545' stroke='#087F8C' stroke-width='2'/>
+<line x1='350' y1='1550' x2='360' y2='1555' stroke='#087F8C' stroke-width='2'/>
+<text x='535' y='1538' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Қызмет нәтижесі, есептелген құн</text>
+<line x1='50' y1='1740' x2='1750' y2='1740' stroke='#CBD5E1' stroke-width='2'/>
+<text x='50' y='1769' font-family='Arial, sans-serif' font-size='19' font-weight='normal' text-anchor='start' fill='#23364D'>ӘКІМШІЛІК БАСҚАРУ · D2 қоймасындағы деректерді жаңартады</text>
+<line x1='350' y1='1885' x2='720' y2='1885' stroke='#087F8C' stroke-width='2'/>
+<line x1='720' y1='1885' x2='710' y2='1880' stroke='#087F8C' stroke-width='2'/>
+<line x1='720' y1='1885' x2='710' y2='1890' stroke='#087F8C' stroke-width='2'/>
+<text x='535' y='1873' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Тариф / парк өзгерістері</text>
+<line x1='1080' y1='1885' x2='1420' y2='1885' stroke='#087F8C' stroke-width='2'/>
+<line x1='1420' y1='1885' x2='1410' y2='1880' stroke='#087F8C' stroke-width='2'/>
+<line x1='1420' y1='1885' x2='1410' y2='1890' stroke='#087F8C' stroke-width='2'/>
+<text x='1250' y='1873' font-family='Arial, sans-serif' font-size='18' font-weight='normal' text-anchor='middle' fill='#23364D'>Жаңартылған тарифтер / техника</text>
+<text x='50' y='2044' font-family='Arial, sans-serif' font-size='19' font-weight='normal' text-anchor='start' fill='#23364D'>Тікбұрыш — қатысушы; дөңгелектелген блок — процесс; ашық блок — қойма; жебе — деректер ағыны.</text>
+<text x='50' y='2084' font-family='Arial, sans-serif' font-size='19' font-weight='normal' text-anchor='start' fill='#23364D'>Бірдей E немесе D нөмірі — сол бір объект. Қайталанған блоктар сызықтардың қиылысуын азайтады.</text>
+<text x='50' y='2124' font-family='Arial, sans-serif' font-size='19' font-weight='normal' text-anchor='start' fill='#23364D'>OSRM — маршрут қажет қызметтерге; құлып — жалдауға. Телеметрия: координаттар, заряд, құлып күйі.</text>
+<text x='50' y='2164' font-family='Arial, sans-serif' font-size='19' font-weight='normal' text-anchor='start' fill='#23364D'>Стрелкалар уақыт ретін емес, деректерді көрсетеді. Есептелген құн төлем расталғанын білдірмейді.</text>
+</svg>
