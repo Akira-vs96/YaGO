@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 
@@ -42,9 +43,9 @@ def apply(path):
     install_data(data)
 
 
-def install_data(data):
+def install_data(data, *, session=None):
     features = data['features']
-    with SessionLocal.begin() as db:
+    with (SessionLocal.begin() if session is None else nullcontext(session)) as db:
         db.execute(text("SELECT pg_advisory_xact_lock(973602)"))
         db.execute(text("""UPDATE parking_zones SET active=false WHERE
             (managed AND NOT (source_key = ANY(:keys))) OR

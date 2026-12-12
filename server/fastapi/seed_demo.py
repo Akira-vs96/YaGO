@@ -1,4 +1,5 @@
 """Explicit, repeatable demo data for a local YaGo installation."""
+import argparse
 import os
 import json
 from pathlib import Path
@@ -42,8 +43,8 @@ def seed_example_operations(db):
     for customer_email, performer_email, service, key, restaurant_name, item_name, days_ago in examples:
         customer = db.execute(text("SELECT id FROM users WHERE email=:email"),
                               {"email": customer_email}).scalar_one()
-        performer = db.execute(text("""SELECT p.id FROM performers p JOIN users u ON u.id=p.user_id
-            WHERE u.email=:email"""), {"email": performer_email}).scalar_one()
+        performer = db.execute(text("""SELECT p.id,p.user_id FROM performers p JOIN users u ON u.id=p.user_id
+            WHERE u.email=:email"""), {"email": performer_email}).one()
         if db.execute(text("SELECT 1 FROM orders WHERE customer_id=:customer AND idempotency_key=:key"),
                       {"customer": customer, "key": key}).scalar():
             continue
@@ -85,7 +86,7 @@ def seed_example_operations(db):
             :pickup_lat,:pickup_lng,:dropoff_lat,:dropoff_lng,:restaurant_name,:delivery) RETURNING id"""),
             {"customer": customer, "service": service, "tariff": tariff.id, "pickup": pickup,
              "dropoff": dropoff, "restaurant": restaurant.id if restaurant else None,
-             "performer": performer, "total": total, "discount": discount, "distance": 2000 if line else 3000,
+             "performer": performer.id, "total": total, "discount": discount, "distance": 2000 if line else 3000,
              "days": days_ago,
              "key": key, "pickup_text": pickup_text, "dropoff_text": dropoff_text,
              "pickup_lat": pickup_lat, "pickup_lng": pickup_lng, "dropoff_lat": dropoff_lat,
@@ -99,7 +100,7 @@ def seed_example_operations(db):
             db.execute(text("""INSERT INTO order_status_history(order_id,status_code,changed_by_user_id,changed_at)
                 VALUES (:order,:status,:actor,now()-(:days * interval '1 day')+(:minute * interval '1 minute'))"""),
                 {"order": order_id, "status": status,
-                 "actor": customer if status == "pending" else performer,
+                 "actor": customer if status == "pending" else performer.user_id,
                  "days": days_ago, "minute": minute})
         if line:
             db.execute(text("""INSERT INTO order_items(order_id,menu_item_id,quantity,unit_price,item_name_snapshot)
@@ -149,9 +150,16 @@ def seed_example_operations(db):
                    {"rental": rental, "total": total})
 
 
-def seed():
+def seed(*, bootstrap=False):
     migrate()
+    if bootstrap and os.getenv('DEMO_MODE') != '1':
+        print('Schema ready. Demo mode is disabled.')
+        return
     with SessionLocal.begin() as db:
+        db.execute(text("SELECT pg_advisory_xact_lock(973603)"))
+        if bootstrap and db.scalar(text("SELECT EXISTS(SELECT 1 FROM users)")):
+            print('Schema ready. Keeping existing users and application data.')
+            return
         people = (
             ("client@demo.yago.test", "Айдана Нур", "client", None),
             ("driver@demo.yago.test", "Данияр Ермек", "driver", "driver"),
@@ -264,17 +272,19 @@ def seed():
                     VALUES (:actor,:action,'demo_seed',:subject)"""),
                     {"actor": actor, "action": action, "subject": subject})
         seed_example_operations(db)
-    if os.getenv('SEED_ASTANA_MAP', '1') == '1':
-        with SessionLocal() as db:
+        if os.getenv('SEED_ASTANA_MAP', '1') == '1':
             installed = db.scalar(text("""SELECT
                 EXISTS(SELECT 1 FROM parking_zones WHERE managed AND category='city' AND active) AND
                 EXISTS(SELECT 1 FROM parking_zones WHERE source_key='astana-slow-pedestrian' AND active)"""))
-        if not installed:
-            from import_astana_geodata import install_data
-            snapshot = Path(__file__).resolve().parent / 'data/astana-scooter-zones.geojson'
-            install_data(json.loads(snapshot.read_text(encoding='utf-8')))
+            if not installed:
+                from import_astana_geodata import install_data
+                snapshot = Path(__file__).resolve().parent / 'data/astana-scooter-zones.geojson'
+                install_data(json.loads(snapshot.read_text(encoding='utf-8')), session=db)
+    print('Demo data ready.')
 
 
 if __name__ == "__main__":
-    seed()
-    print("Demo data ready. Credentials: *@demo.yago.test / DEMO_PASSWORD (default YaGo-demo-2026!).")
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--bootstrap', action='store_true',
+                        help='Migrate and initialize demo data only on a fresh demo installation')
+    seed(bootstrap=parser.parse_args().bootstrap)

@@ -12,16 +12,32 @@
 
 ## Быстрый запуск с Docker
 
-Нужны Docker Engine и Compose. Из чистого checkout:
+Установите Docker Desktop (Linux containers) или Docker Engine с Compose v2. Для первой сборки нужен интернет. У каждого участника будет своя локальная копия PostgreSQL с PostGIS, учебными заказами и картой Астаны. Доступ к общей базе Neon не требуется.
 
 ```bash
-docker compose up -d --build
-docker compose exec api python seed_demo.py
+git clone https://github.com/Akira-vs96/YaGO.git
+cd YaGO
+docker compose up -d --build --wait
 ```
 
-Откройте http://localhost:8088. Проверка API: http://localhost:8008/api/health, OpenAPI: http://localhost:8008/docs. API запускается одним worker: WebSocket-рассылка хранится в памяти процесса. Миграции автоматически выполняются при старте API под PostgreSQL advisory lock. Отдельный seed безопасно повторять: он добавляет только отсутствующие демозаписи.
+Если проект скачан ZIP-архивом, распакуйте его и выполните последнюю команду из папки с `docker-compose.yml`. Откройте **http://localhost:8088**. Для проверки выберите клиента на экране входа и откройте «Историю». Состояние базы доступно по адресу http://localhost:8088/api/health, документация API — http://localhost:8008/docs.
+
+Сервис `init` ждёт готовности PostgreSQL, применяет SQL-миграции и на пустой учебной базе заполняет демоданные и 100 парковок. После успешного завершения `init` стартуют API и сайт. Для просмотра хода установки используйте `docker compose logs init`. API работает в одном процессе для доставки сообщений WebSocket.
+
+**Просмотр таблиц в pgAdmin.** Создайте подключение с хостом `127.0.0.1`, портом `55433`, базой `yago`, пользователем `yago`. Пароль по умолчанию — `yago-local-only`; если вы задали `POSTGRES_PASSWORD` в корневом `.env`, используйте своё значение. Откройте **Databases → yago → Schemas → public → Tables → parking_zones → View/Edit Data → First 100 Rows**. Расширение находится в **Databases → yago → Extensions → postgis**.
+
+Посмотреть все таблицы и первые пять парковок можно и через `psql`, который уже есть в контейнере:
+
+```bash
+docker compose exec db psql -U yago -d yago -c "\dt public.*"
+docker compose exec db psql -U yago -d yago -c "SELECT name, radius_m, ST_Y(center) AS latitude, ST_X(center) AS longitude FROM parking_zones WHERE managed AND active AND kind='parking' ORDER BY name LIMIT 5"
+```
+
+**Повторный запуск.** Команда `docker compose down` останавливает проект и сохраняет том базы. При следующем `docker compose up -d --build --wait` сервис проверит миграции и сохранит существующие аккаунты и заказы. Параметр `down -v` удаляет том вместе с данными. При `DEMO_MODE=0` начальная установка создаёт схему без демонстрационных аккаунтов.
 
 Compose использует отдельное имя проекта `yago-study`, volume БД и локальные порты 55433/8008/8088. Перед первым запуском можно скопировать корневой [.env.example](.env.example) в `.env`, изменить пароль и порты. После инициализации volume пароль PostgreSQL не меняется автоматически при изменении `.env`.
+
+Если порт 8008 занят уже запущенным API, укажите `YAGO_API_PORT=8009` в корневом `.env` и повторите команду запуска. Сайт по-прежнему доступен на порту 8088. Аналогично меняются `YAGO_WEB_PORT` для сайта и `YAGO_DB_PORT` для pgAdmin.
 
 Seed создаёт 12 вымышленных аккаунтов: клиенты `client@demo.yago.test`, `client2@demo.yago.test`, `client3@demo.yago.test`, `student@demo.yago.test`; водители `driver@demo.yago.test`, `driver2@demo.yago.test`, `driver3@demo.yago.test`; курьеры `courier@demo.yago.test`, `courier2@demo.yago.test`; операторы `operator@demo.yago.test`, `operator2@demo.yago.test`; администратор `admin@demo.yago.test`. Пароль по умолчанию для всех: `YaGo-demo-2026!`; при `DEMO_MODE=1` форму входа можно заполнить из списка ролей. Аккаунт `student@demo.yago.test` уже подтверждён и показывает скидку. Для своего пароля задайте `DEMO_PASSWORD` при первом создании аккаунтов. Каждый клиент получает собственные маршруты, блюда, историю заказов и аренду; у водителей и курьеров есть свои назначения; заведения связаны с операторами, а в аудите есть отдельные события операторов и администратора. Дополнительно создаются позиции исполнителей, три заведения с меню, четыре самоката и геозоны. Повторный запуск не сбрасывает пароли и не дублирует аккаунты или операции.
 

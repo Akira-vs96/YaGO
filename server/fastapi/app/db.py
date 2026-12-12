@@ -34,7 +34,7 @@ def migrate():
             if has_product_tables:
                 raise RuntimeError("Unversioned database detected. Back it up and migrate manually; automatic reset is forbidden.")
             with connection.connection.cursor() as cursor:
-                cursor.execute((MIGRATIONS / "001_er_model.sql").read_text(), prepare=False)
+                cursor.execute((MIGRATIONS / "001_er_model.sql").read_text(encoding="utf-8"), prepare=False)
         version = connection.scalar(text("SELECT max(version) FROM schema_versions")) or 0
         if version < 2:
             raise RuntimeError("Incomplete schema version history. Back up and inspect the database before upgrading.")
@@ -49,7 +49,7 @@ def migrate():
                                      (11, "010_scooter_speed_zones.sql")):
                 if version < target:
                     with connection.connection.cursor() as cursor:
-                        cursor.execute((MIGRATIONS / filename).read_text(), prepare=False)
+                        cursor.execute((MIGRATIONS / filename).read_text(encoding="utf-8"), prepare=False)
 
 
 def row_dict(row):
