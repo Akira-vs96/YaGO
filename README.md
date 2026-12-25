@@ -19,9 +19,9 @@ docker compose up -d --build
 docker compose exec api python seed_demo.py
 ```
 
-Откройте http://localhost:8088. Проверка API: http://localhost:8008/api/health, OpenAPI: http://localhost:8008/docs. API запускается одним worker: WebSocket-рассылка хранится в памяти процесса. Миграции автоматически выполняются при старте API под PostgreSQL advisory lock. Отдельный seed безопасно повторять: он добавляет только отсутствующие демозаписи.
+Откройте http://localhost:8088. Liveness-проверка без БД: http://localhost:8008/health (также проксируется через http://localhost:8088/health). Проверка готовности с БД: http://localhost:8008/api/health, OpenAPI: http://localhost:8008/docs. API запускается одним worker: WebSocket-рассылка хранится в памяти процесса. Миграции автоматически выполняются при старте API под PostgreSQL advisory lock. Отдельный seed безопасно повторять: он добавляет только отсутствующие демозаписи.
 
-Compose использует отдельное имя проекта `yago-study`, volume БД и локальные порты 55433/8008/8088. Перед первым запуском можно скопировать корневой [.env.example](.env.example) в `.env`, изменить пароль и порты. После инициализации volume пароль PostgreSQL не меняется автоматически при изменении `.env`.
+Compose использует отдельное имя проекта `yago-study`, volume БД и локальные порты 55433/8008/8088. Перед первым запуском можно скопировать корневой [.env.example](.env.example) в `.env`, изменить пароль и порты. Поддерживаются параметры таймаутов `OSRM_TIMEOUT_SECONDS`, `NOMINATIM_TIMEOUT_SECONDS`, демо-флаги `DEMO_PASSWORD`, `DEMO_STUDENT_CODE`, `SEED_ASTANA_MAP` и шаблон тайлов `VITE_MAP_TILES_URL`. После инициализации volume пароль PostgreSQL не меняется автоматически при изменении `.env`.
 
 Seed создаёт 12 вымышленных аккаунтов: клиенты `client@demo.yago.test`, `client2@demo.yago.test`, `client3@demo.yago.test`, `student@demo.yago.test`; водители `driver@demo.yago.test`, `driver2@demo.yago.test`, `driver3@demo.yago.test`; курьеры `courier@demo.yago.test`, `courier2@demo.yago.test`; операторы `operator@demo.yago.test`, `operator2@demo.yago.test`; администратор `admin@demo.yago.test`. Пароль по умолчанию для всех: `YaGo-demo-2026!`; при `DEMO_MODE=1` форму входа можно заполнить из списка ролей. Аккаунт `student@demo.yago.test` уже подтверждён и показывает скидку. Для своего пароля задайте `DEMO_PASSWORD` при первом создании аккаунтов. Каждый клиент получает собственные маршруты, блюда, историю заказов и аренду; у водителей и курьеров есть свои назначения; заведения связаны с операторами, а в аудите есть отдельные события операторов и администратора. Дополнительно создаются позиции исполнителей, три заведения с меню, четыре самоката и геозоны. Повторный запуск не сбрасывает пароли и не дублирует аккаунты или операции.
 
@@ -47,7 +47,7 @@ Frontend доступен на http://localhost:5173. Если меняли `POS
 
 ## Миграции и сохранность
 
-SQL-миграции находятся в [server/fastapi/migrations](server/fastapi/migrations). Версии выполняются последовательно в транзакции. Для непустой базы при обновлении требуется резервная копия и `BACKUP_CONFIRMED=1`. Не удаляйте volume, чтобы «починить» схему.
+SQL-миграции находятся в [server/fastapi/migrations](server/fastapi/migrations). Версии выполняются последовательно в транзакции (включая миграцию `011_performance_indexes.sql`, версия схемы `12`, с частичными GiST/geography-индексами PostGIS для быстрого поиска парковок и индексами для горячих запросов). Для непустой базы при обновлении требуется резервная копия и `BACKUP_CONFIRMED=1`. Не удаляйте volume, чтобы «починить» схему.
 
 ```bash
 docker compose exec -T db pg_dump -U yago -d yago -Fc > yago-backup.dump
@@ -69,6 +69,6 @@ BACKUP_CONFIRMED=1 docker compose up -d api
 
 Публичные Nominatim и OSRM могут быть недоступны или ограничивать запросы; для развёртывания используйте собственные или согласованные endpoints и контактный User-Agent. Карта атрибутирует OpenStreetMap. OSRM используется только для автомобильных маршрутов такси и доставки; самокатный маршрут не заявляется. Автомобильный маршрут не подменяется выдуманной геометрией при ошибке провайдера.
 
-Интеграционный сценарий [smoke_test.py](server/fastapi/smoke_test.py) создаёт и меняет данные, поэтому запускайте его только на отдельном учебном стенде: `docker compose exec -T api python smoke_test.py`. Он проверяет PostgreSQL/PostGIS, права, три услуги, повторы, конкуренцию, историю, TOTP, ближайшего исполнителя, версии тарифов и адресную приватность WebSocket. Клиентские проверки: `npm run lint`, `npm run build`.
+Интеграционный сценарий [smoke_test.py](server/fastapi/smoke_test.py) создаёт и меняет данные, поэтому запускайте его только на отдельном учебном стенде: `docker compose exec -T api python smoke_test.py`. Он проверяет PostgreSQL/PostGIS, права, три услуги, повторы, конкуренцию, историю, TOTP, ближайшего исполнителя, версии тарифов и адресную приватность WebSocket. Быстрые модульные тесты без БД: `server/fastapi/.venv/bin/python -m unittest discover -s server/fastapi/tests -v` и `npm test`. Клиентские проверки: `npm run lint`, `npm run build`. API и Nginx выставляют защитные HTTP-заголовки (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `CSP`), а фронтенд использует code splitting, `ErrorBoundary` и страницу `404`.
 
 Текущее состояние и проверки ведутся в [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md), подробная сверка с планом — в [docs/15_WEEK_AUDIT.md](docs/15_WEEK_AUDIT.md). [TZ_15weeks_team_plan.md](TZ_15weeks_team_plan.md) содержит требования и календарь, а не инструкцию запуска.
