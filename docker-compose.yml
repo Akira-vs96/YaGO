@@ -1,8 +1,15 @@
 name: yago-study
 
+x-database-env: &database-env
+  DATABASE_URL: postgresql+psycopg://yago@db:5432/yago
+  PGPASSWORD: ${POSTGRES_PASSWORD:-yago-local-only}
+  DEMO_MODE: ${DEMO_MODE:-1}
+  BACKUP_CONFIRMED: ${BACKUP_CONFIRMED:-0}
+
 services:
   db:
     image: postgis/postgis:16-3.5
+    platform: linux/amd64
     environment:
       POSTGRES_DB: yago
       POSTGRES_USER: yago
@@ -12,24 +19,33 @@ services:
     volumes:
       - yago-postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U yago -d yago"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U yago -d yago"]
+      start_period: 3m
       interval: 5s
       timeout: 5s
       retries: 10
+  init:
+    build: ./server/fastapi
+    command: ["python", "seed_demo.py", "--bootstrap"]
+    environment:
+      <<: *database-env
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-YaGo-demo-2026!}
+      SEED_ASTANA_MAP: ${SEED_ASTANA_MAP:-1}
+    depends_on:
+      db:
+        condition: service_healthy
   api:
     build: ./server/fastapi
     environment:
-      DATABASE_URL: postgresql+psycopg://yago:${POSTGRES_PASSWORD:-yago-local-only}@db:5432/yago
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:8088,http://127.0.0.1:8088}
+      <<: *database-env
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:${YAGO_WEB_PORT:-8088},http://127.0.0.1:${YAGO_WEB_PORT:-8088}}
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
-      DEMO_MODE: ${DEMO_MODE:-1}
-      BACKUP_CONFIRMED: ${BACKUP_CONFIRMED:-0}
       NOMINATIM_USER_AGENT: ${NOMINATIM_USER_AGENT:-YaGo educational local demo}
     ports:
       - "127.0.0.1:${YAGO_API_PORT:-8008}:8000"
     depends_on:
-      db:
-        condition: service_healthy
+      init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3)"]
       interval: 10s
