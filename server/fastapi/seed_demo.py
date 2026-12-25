@@ -42,8 +42,9 @@ def seed_example_operations(db):
     for customer_email, performer_email, service, key, restaurant_name, item_name, days_ago in examples:
         customer = db.execute(text("SELECT id FROM users WHERE email=:email"),
                               {"email": customer_email}).scalar_one()
-        performer = db.execute(text("""SELECT p.id FROM performers p JOIN users u ON u.id=p.user_id
-            WHERE u.email=:email"""), {"email": performer_email}).scalar_one()
+        performer_row = db.execute(text("""SELECT p.id,p.user_id FROM performers p JOIN users u ON u.id=p.user_id
+            WHERE u.email=:email"""), {"email": performer_email}).one()
+        performer, performer_user = performer_row.id, performer_row.user_id
         if db.execute(text("SELECT 1 FROM orders WHERE customer_id=:customer AND idempotency_key=:key"),
                       {"customer": customer, "key": key}).scalar():
             continue
@@ -99,7 +100,7 @@ def seed_example_operations(db):
             db.execute(text("""INSERT INTO order_status_history(order_id,status_code,changed_by_user_id,changed_at)
                 VALUES (:order,:status,:actor,now()-(:days * interval '1 day')+(:minute * interval '1 minute'))"""),
                 {"order": order_id, "status": status,
-                 "actor": customer if status == "pending" else performer,
+                 "actor": customer if status == "pending" else performer_user,
                  "days": days_ago, "minute": minute})
         if line:
             db.execute(text("""INSERT INTO order_items(order_id,menu_item_id,quantity,unit_price,item_name_snapshot)
