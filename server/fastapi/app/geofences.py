@@ -31,7 +31,7 @@ def check_area(db, lat, lng, previous=None):
       (SELECT json_build_object('id',z.id,'name',z.name,'lat',ST_Y(z.center),'lng',ST_X(z.center),
           'radiusMeters',z.radius_m,'distanceMeters',round(ST_Distance(z.center::geography,p.point::geography)::numeric,1))
        FROM parking_zones z,p WHERE z.active AND z.kind='parking' AND z.center IS NOT NULL
-       ORDER BY ST_Distance(z.center::geography,p.point::geography),z.id LIMIT 1) AS nearest
+       ORDER BY z.center::geography <-> p.point::geography,z.id LIMIT 1) AS nearest
     """), {'lat': lat, 'lng': lng, 'old_lat': previous[0], 'old_lng': previous[1]}).mappings().one()
     ride = row['inside'] and not row['blocked']
     can_park = ride and row['parking'] and not row['no_parking']

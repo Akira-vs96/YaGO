@@ -1,5 +1,11 @@
 # Replace the hostname and route public HTTPS traffic to the local frontend.
 # Caddy provisions TLS and forwards WebSocket upgrades automatically.
 yago.example.org {
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
     reverse_proxy localhost:8088
 }

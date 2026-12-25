@@ -14,7 +14,7 @@ def main():
     if not (make_url(DATABASE_URL).database or '').startswith('yago_team_'):
         raise SystemExit('Use a separate yago_team_* demo database')
     with SessionLocal() as db:
-        assert db.scalar(text('SELECT max(version) FROM schema_versions')) == 11
+        assert db.scalar(text('SELECT max(version) FROM schema_versions')) >= 11
         assert db.scalar(text("SELECT count(*) FROM parking_zones WHERE active AND kind='parking'")) == 100
         assert db.scalar(text("SELECT count(*) FROM parking_zones WHERE active AND kind='parking' AND radius_m<>10")) == 0
         points = db.execute(text("""SELECT ST_Y(center) lat,ST_X(center) lng,

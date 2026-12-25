@@ -3,15 +3,18 @@ import hashlib
 import json
 import os
 import asyncio
+import secrets
 import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 from typing import Annotated, Literal
+from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .auth import User, require
@@ -51,20 +54,7 @@ def active_tariff(db, service, *, lock=False):
     return tariff
 
 
-def order_view(db, order_id):
-    order = one(db, """SELECT o.*,p.address_text pickup,p.lat pickup_lat,p.lng pickup_lng,
-        d.address_text dropoff,d.lat dropoff_lat,d.lng dropoff_lng,
-        r.name restaurant_name, u.full_name customer_name,
-        pa.lat performer_lat,pa.lng performer_lng,rv.rating,rv.comment
-        FROM orders o JOIN addresses p ON p.id=o.pickup_address_id
-        JOIN addresses d ON d.id=o.dropoff_address_id
-        LEFT JOIN restaurants r ON r.id=o.restaurant_id JOIN users u ON u.id=o.customer_id
-        LEFT JOIN performers pf ON pf.id=o.performer_id
-        LEFT JOIN addresses pa ON pa.id=pf.address_id
-        LEFT JOIN reviews rv ON rv.order_id=o.id
-        WHERE o.id=:id""", id=order_id)
-    if not order:
-        raise HTTPException(404, "Заказ не найден")
+def _format_order_row(order, items):
     return {
         "id": str(order["id"]), "type": order["service_type_code"], "status": order["status_code"],
         "customerId": str(order["customer_id"]), "customer": order["customer_name"],
@@ -87,9 +77,27 @@ def order_view(db, order_id):
                 "lat": float(order["dropoff_lat_snapshot"] if order["dropoff_lat_snapshot"] is not None else order["dropoff_lat"]),
                 "lng": float(order["dropoff_lng_snapshot"] if order["dropoff_lng_snapshot"] is not None else order["dropoff_lng"])},
         "createdAt": order["created_at"],
-        "items": [{"menuItemId": str(r["menu_item_id"]), "name": r["item_name_snapshot"], "quantity": r["quantity"], "unitPrice": str(r["unit_price"])}
-                  for r in many(db, "SELECT menu_item_id,item_name_snapshot,quantity,unit_price FROM order_items WHERE order_id=:id ORDER BY id", id=order_id)],
+        "items": items,
     }
+
+
+def order_view(db, order_id):
+    order = one(db, """SELECT o.*,p.address_text pickup,p.lat pickup_lat,p.lng pickup_lng,
+        d.address_text dropoff,d.lat dropoff_lat,d.lng dropoff_lng,
+        r.name restaurant_name, u.full_name customer_name,
+        pa.lat performer_lat,pa.lng performer_lng,rv.rating,rv.comment
+        FROM orders o JOIN addresses p ON p.id=o.pickup_address_id
+        JOIN addresses d ON d.id=o.dropoff_address_id
+        LEFT JOIN restaurants r ON r.id=o.restaurant_id JOIN users u ON u.id=o.customer_id
+        LEFT JOIN performers pf ON pf.id=o.performer_id
+        LEFT JOIN addresses pa ON pa.id=pf.address_id
+        LEFT JOIN reviews rv ON rv.order_id=o.id
+        WHERE o.id=:id""", id=order_id)
+    if not order:
+        raise HTTPException(404, "Заказ не найден")
+    items = [{"menuItemId": str(r["menu_item_id"]), "name": r["item_name_snapshot"], "quantity": r["quantity"], "unitPrice": str(r["unit_price"])}
+             for r in many(db, "SELECT menu_item_id,item_name_snapshot,quantity,unit_price FROM order_items WHERE order_id=:id ORDER BY id", id=order_id)]
+    return _format_order_row(order, items)
 
 
 class Point(BaseModel):
@@ -118,6 +126,12 @@ class CreateOrder(QuoteInput):
 
 async def driving_route(start: Point, end: Point):
     base = os.getenv("OSRM_BASE_URL", "https://router.project-osrm.org").rstrip("/")
+    try:
+        timeout = float(os.getenv("OSRM_TIMEOUT_SECONDS", "6"))
+        if timeout <= 0:
+            timeout = 6.0
+    except ValueError:
+        timeout = 6.0
     url = f"{base}/route/v1/driving/{start.lng},{start.lat};{end.lng},{end.lat}"
     key = (round(start.lat, 5), round(start.lng, 5), round(end.lat, 5), round(end.lng, 5))
     cached = ROUTE_CACHE.get(key)
@@ -125,7 +139,7 @@ async def driving_route(start: Point, end: Point):
         return cached[1]
     for attempt in range(2):
         try:
-            async with httpx.AsyncClient(timeout=6) as client:
+            async with httpx.AsyncClient(timeout=timeout) as client:
                 response = await client.get(url, params={"overview": "full", "geometries": "geojson"})
                 response.raise_for_status()
                 data = response.json()
@@ -209,20 +223,25 @@ def config():
 
 @router.get("/restaurants")
 def restaurants(user: User, db: DB, q: str = Query("", max_length=100), category: str = ""):
-    result = []
-    for restaurant in many(db, """SELECT r.id,r.name,r.cuisine,a.address_text,a.lat,a.lng,owner.full_name owner_name
+    rows = many(db, """SELECT r.id,r.name,r.cuisine,a.address_text,a.lat,a.lng,owner.full_name owner_name
         FROM restaurants r JOIN addresses a ON a.id=r.address_id
         LEFT JOIN users owner ON owner.id=r.owner_user_id
-        WHERE r.status='active' AND r.name ILIKE :q ORDER BY r.name LIMIT 100""", q=f"%{q}%"):
-        menu = many(db, """SELECT i.id,i.name,i.description,i.price,i.is_available,c.name category
-            FROM menu_items i JOIN menu_categories c ON c.id=i.category_id
-            WHERE i.restaurant_id=:id AND (:category='' OR c.name=:category) ORDER BY c.name,i.name""",
-            id=restaurant["id"], category=category)
-        result.append({"id": str(restaurant["id"]), "name": restaurant["name"], "cuisine": restaurant["cuisine"],
-            "address": restaurant["address_text"], "lat": float(restaurant["lat"]), "lng": float(restaurant["lng"]),
-            "ownerName": restaurant["owner_name"] if {"operator", "admin"} & set(user["roles"]) else None,
-            "menu": [{**x, "id": str(x["id"]), "price": str(x["price"])} for x in menu]})
-    return result
+        WHERE r.status='active' AND r.name ILIKE :q ORDER BY r.name LIMIT 100""", q=f"%{q}%")
+    if not rows:
+        return []
+    menus_by_restaurant: dict[str, list[dict]] = {}
+    for item in many(db, """SELECT i.restaurant_id,i.id,i.name,i.description,i.price,i.is_available,c.name category
+        FROM menu_items i JOIN menu_categories c ON c.id=i.category_id
+        WHERE i.restaurant_id=ANY(CAST(:ids AS uuid[])) AND (:category='' OR c.name=:category)
+        ORDER BY i.restaurant_id,c.name,i.name""",
+        ids=[str(r["id"]) for r in rows], category=category):
+        rid = str(item.pop("restaurant_id"))
+        menus_by_restaurant.setdefault(rid, []).append({**item, "id": str(item["id"]), "price": str(item["price"])})
+    is_staff = bool({"operator", "admin"} & set(user["roles"]))
+    return [{"id": str(restaurant["id"]), "name": restaurant["name"], "cuisine": restaurant["cuisine"],
+        "address": restaurant["address_text"], "lat": float(restaurant["lat"]), "lng": float(restaurant["lng"]),
+        "ownerName": restaurant["owner_name"] if is_staff else None,
+        "menu": menus_by_restaurant.get(str(restaurant["id"]), [])} for restaurant in rows]
 
 
 def public_quote(result):
@@ -237,21 +256,44 @@ async def quote(body: QuoteInput, user: User, db: DB):
 
 @router.get("/orders")
 def orders(user: User, db: DB, limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0)):
+    base_select = """SELECT o.*,p.address_text pickup,p.lat pickup_lat,p.lng pickup_lng,
+        d.address_text dropoff,d.lat dropoff_lat,d.lng dropoff_lng,
+        r.name restaurant_name, u.full_name customer_name,
+        pa.lat performer_lat,pa.lng performer_lng,rv.rating,rv.comment
+        FROM orders o JOIN addresses p ON p.id=o.pickup_address_id
+        JOIN addresses d ON d.id=o.dropoff_address_id
+        LEFT JOIN restaurants r ON r.id=o.restaurant_id JOIN users u ON u.id=o.customer_id
+        LEFT JOIN performers pf ON pf.id=o.performer_id
+        LEFT JOIN addresses pa ON pa.id=pf.address_id
+        LEFT JOIN reviews rv ON rv.order_id=o.id"""
     if "admin" in user["roles"] or "operator" in user["roles"]:
-        ids = db.execute(text("SELECT id FROM orders ORDER BY created_at DESC LIMIT :limit OFFSET :offset"), {"limit": limit, "offset": offset}).scalars()
+        rows = many(db, base_select + " ORDER BY o.created_at DESC LIMIT :limit OFFSET :offset",
+                    limit=limit, offset=offset)
     elif "performer" in user["roles"] or "driver" in user["roles"] or "courier" in user["roles"]:
-        ids = db.execute(text("""SELECT o.id FROM orders o JOIN performers p ON p.id=o.performer_id
-            WHERE p.user_id=:user ORDER BY o.created_at DESC LIMIT :limit OFFSET :offset"""),
-            {"user": user["id"], "limit": limit, "offset": offset}).scalars()
+        rows = many(db, base_select + " WHERE pf.user_id=:user ORDER BY o.created_at DESC LIMIT :limit OFFSET :offset",
+                    user=user["id"], limit=limit, offset=offset)
     else:
-        ids = db.execute(text("SELECT id FROM orders WHERE customer_id=:user ORDER BY created_at DESC LIMIT :limit OFFSET :offset"),
-            {"user": user["id"], "limit": limit, "offset": offset}).scalars()
-    return [order_view(db, x) for x in ids]
+        rows = many(db, base_select + " WHERE o.customer_id=:user ORDER BY o.created_at DESC LIMIT :limit OFFSET :offset",
+                    user=user["id"], limit=limit, offset=offset)
+    if not rows:
+        return []
+    items_by_order: dict[str, list[dict]] = {}
+    for item in many(db, """SELECT order_id,menu_item_id,item_name_snapshot,quantity,unit_price
+        FROM order_items WHERE order_id=ANY(CAST(:ids AS uuid[])) ORDER BY order_id,id""",
+        ids=[str(r["id"]) for r in rows]):
+        oid = str(item["order_id"])
+        items_by_order.setdefault(oid, []).append({
+            "menuItemId": str(item["menu_item_id"]),
+            "name": item["item_name_snapshot"],
+            "quantity": item["quantity"],
+            "unitPrice": str(item["unit_price"]),
+        })
+    return [_format_order_row(row, items_by_order.get(str(row["id"]), [])) for row in rows]
 
 
 @router.get("/orders/{order_id}")
-def get_order(order_id: str, user: User, db: DB):
-    order = order_view(db, order_id)
+def get_order(order_id: UUID, user: User, db: DB):
+    order = order_view(db, str(order_id))
     allowed = order["customerId"] == user["id"] or bool({"admin", "operator"} & set(user["roles"]))
     if not allowed and order["performerId"]:
         allowed = bool(one(db, "SELECT 1 FROM performers WHERE id=:id AND user_id=:user", id=order["performerId"], user=user["id"]))
@@ -344,7 +386,8 @@ TRANSITIONS = {
 
 
 @router.patch("/orders/{order_id}/status")
-async def update_status(order_id: str, body: StatusInput, user: User, db: DB):
+async def update_status(order_id: UUID, body: StatusInput, user: User, db: DB):
+    order_id = str(order_id)
     order = one(db, "SELECT * FROM orders WHERE id=:id FOR UPDATE", id=order_id)
     if not order:
         raise HTTPException(404, "Заказ не найден")
@@ -405,7 +448,8 @@ class ReviewInput(BaseModel):
 
 
 @router.post("/orders/{order_id}/review", status_code=201)
-def review(order_id: str, body: ReviewInput, user: User, db: DB):
+def review(order_id: UUID, body: ReviewInput, user: User, db: DB):
+    order_id = str(order_id)
     order = one(db, "SELECT customer_id,status_code FROM orders WHERE id=:id", id=order_id)
     if not order or str(order["customer_id"]) != user["id"]:
         raise HTTPException(404, "Заказ не найден")
@@ -457,11 +501,11 @@ def zones(db: DB):
 
 @router.get('/scooter-area')
 def scooter_area(user: User, db: DB, lat: float = Query(ge=-90, le=90), lng: float = Query(ge=-180, le=180),
-                 rental_id: str | None = None):
+                 rental_id: UUID | None = None):
     previous = None
     if rental_id:
         rental = one(db, "SELECT * FROM scooter_rentals WHERE id=:id AND customer_id=:user AND status='active'",
-                     id=rental_id, user=user['id'])
+                     id=str(rental_id), user=user['id'])
         if not rental:
             raise HTTPException(404, 'Активная аренда не найдена')
         if rental['last_lat'] is not None:
@@ -469,13 +513,7 @@ def scooter_area(user: User, db: DB, lat: float = Query(ge=-90, le=90), lng: flo
     return check_area(db, lat, lng, previous)
 
 
-def rental_view(db, rental_id):
-    row = one(db, """SELECT r.*,s.code scooter_code,s.lat scooter_lat,s.lng scooter_lng,
-        t.name tariff_name,t.base_fare,t.price_per_minute
-        FROM scooter_rentals r JOIN scooters s ON s.id=r.scooter_id
-        JOIN tariffs t ON t.id=r.tariff_id WHERE r.id=:id""", id=rental_id)
-    if not row:
-        raise HTTPException(404, "Аренда не найдена")
+def _format_rental_row(row):
     duration = int(((row["ended_at"] or datetime.now(timezone.utc)) - row["started_at"]).total_seconds())
     return {"id": str(row["id"]), "reservationId": str(row["reservation_id"]),
             "scooterId": str(row["scooter_id"]), "scooterCode": row["scooter_code"],
@@ -488,17 +526,31 @@ def rental_view(db, rental_id):
             "durationSeconds": duration, "total": str(row["total_amount"]) if row["total_amount"] is not None else None}
 
 
+def rental_view(db, rental_id):
+    row = one(db, """SELECT r.*,s.code scooter_code,s.lat scooter_lat,s.lng scooter_lng,
+        t.name tariff_name,t.base_fare,t.price_per_minute
+        FROM scooter_rentals r JOIN scooters s ON s.id=r.scooter_id
+        JOIN tariffs t ON t.id=r.tariff_id WHERE r.id=:id""", id=rental_id)
+    if not row:
+        raise HTTPException(404, "Аренда не найдена")
+    return _format_rental_row(row)
+
+
 @router.get("/rentals")
 def rentals(user: User, db: DB, limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0)):
     release_expired(db)
     db.commit()
+    base_select = """SELECT r.*,s.code scooter_code,s.lat scooter_lat,s.lng scooter_lng,
+        t.name tariff_name,t.base_fare,t.price_per_minute
+        FROM scooter_rentals r JOIN scooters s ON s.id=r.scooter_id
+        JOIN tariffs t ON t.id=r.tariff_id"""
     if {"operator", "admin"} & set(user["roles"]):
-        ids = db.execute(text("SELECT id FROM scooter_rentals ORDER BY started_at DESC LIMIT :limit OFFSET :offset"),
-            {"limit": limit, "offset": offset}).scalars()
+        rows = many(db, base_select + " ORDER BY r.started_at DESC LIMIT :limit OFFSET :offset",
+                    limit=limit, offset=offset)
     else:
-        ids = db.execute(text("SELECT id FROM scooter_rentals WHERE customer_id=:user ORDER BY started_at DESC LIMIT :limit OFFSET :offset"),
-            {"user": user["id"], "limit": limit, "offset": offset}).scalars()
-    return [rental_view(db, x) for x in ids]
+        rows = many(db, base_select + " WHERE r.customer_id=:user ORDER BY r.started_at DESC LIMIT :limit OFFSET :offset",
+                    user=user["id"], limit=limit, offset=offset)
+    return [_format_rental_row(r) for r in rows]
 
 
 class ReserveInput(BaseModel):
@@ -560,12 +612,12 @@ DEMO_QR_PREFIX = "yago:demo:"
 
 
 @router.get("/reservations/{reservation_id}/demo-qr")
-def demo_qr(reservation_id: str, user: User, db: DB):
+def demo_qr(reservation_id: UUID, user: User, db: DB):
     if os.getenv("DEMO_MODE") != "1":
         raise HTTPException(404, "Недоступно")
     qr = one(db, """SELECT demo_qr_token FROM scooter_reservations
         WHERE id=:id AND customer_id=:user AND status='active' AND expires_at>now()""",
-        id=reservation_id, user=user["id"])
+        id=str(reservation_id), user=user["id"])
     if not qr:
         raise HTTPException(404, "Бронь не найдена")
     return {"qrCode": f"{DEMO_QR_PREFIX}{qr['demo_qr_token']}", "emulated": True}
@@ -576,15 +628,17 @@ class StartInput(BaseModel):
 
 
 @router.post("/reservations/{reservation_id}/start")
-def start_rental(reservation_id: str, body: StartInput, user: User, db: DB):
+def start_rental(reservation_id: UUID, body: StartInput, user: User, db: DB):
+    reservation_id = str(reservation_id)
     reservation = one(db, "SELECT * FROM scooter_reservations WHERE id=:id FOR UPDATE", id=reservation_id)
     if not reservation or str(reservation["customer_id"]) != user["id"]:
         raise HTTPException(404, "Бронь не найдена")
     scooter = one(db, "SELECT * FROM scooters WHERE id=:id FOR UPDATE", id=reservation["scooter_id"])
     if body.qrCode.startswith(DEMO_QR_PREFIX):
-        valid_qr = os.getenv("DEMO_MODE") == "1" and body.qrCode == f"{DEMO_QR_PREFIX}{reservation['demo_qr_token']}"
+        expected_qr = f"{DEMO_QR_PREFIX}{reservation['demo_qr_token']}"
+        valid_qr = os.getenv("DEMO_MODE") == "1" and secrets.compare_digest(body.qrCode, expected_qr)
     else:
-        valid_qr = body.qrCode == scooter["qr_code"]
+        valid_qr = secrets.compare_digest(body.qrCode, scooter["qr_code"])
     if not valid_qr:
         raise HTTPException(422, "QR-код не подходит к этому самокату")
     existing = one(db, "SELECT id FROM scooter_rentals WHERE reservation_id=:id", id=reservation_id)
@@ -620,7 +674,8 @@ class EndInput(BaseModel):
 
 
 @router.post('/rentals/{rental_id}/position')
-def rental_position(rental_id: str, body: EndInput, user: User, db: DB):
+def rental_position(rental_id: UUID, body: EndInput, user: User, db: DB):
+    rental_id = str(rental_id)
     rental = one(db, "SELECT * FROM scooter_rentals WHERE id=:id FOR UPDATE", id=rental_id)
     if not rental or str(rental['customer_id']) != user['id']:
         raise HTTPException(404, 'Аренда не найдена')
@@ -637,7 +692,8 @@ def rental_position(rental_id: str, body: EndInput, user: User, db: DB):
 
 
 @router.post("/rentals/{rental_id}/finish")
-def finish_rental(rental_id: str, body: EndInput, user: User, db: DB):
+def finish_rental(rental_id: UUID, body: EndInput, user: User, db: DB):
+    rental_id = str(rental_id)
     rental = one(db, "SELECT * FROM scooter_rentals WHERE id=:id FOR UPDATE", id=rental_id)
     if not rental or str(rental["customer_id"]) != user["id"]:
         raise HTTPException(404, "Аренда не найдена")
@@ -696,8 +752,9 @@ class RestaurantStatus(BaseModel):
 
 
 @router.patch("/operator/restaurants/{restaurant_id}/status")
-def restaurant_status(restaurant_id: str, body: RestaurantStatus, user: User, db: DB):
+def restaurant_status(restaurant_id: UUID, body: RestaurantStatus, user: User, db: DB):
     require(user, "operator", "admin")
+    restaurant_id = str(restaurant_id)
     updated = db.execute(text("UPDATE restaurants SET status=:status WHERE id=:id"),
                          {"status": "active" if body.active else "archived", "id": restaurant_id})
     if not updated.rowcount:
@@ -708,8 +765,9 @@ def restaurant_status(restaurant_id: str, body: RestaurantStatus, user: User, db
 
 
 @router.post("/operator/restaurants/{restaurant_id}/menu", status_code=201)
-def add_menu_item(restaurant_id: str, body: MenuUpdate, user: User, db: DB):
+def add_menu_item(restaurant_id: UUID, body: MenuUpdate, user: User, db: DB):
     require(user, "operator", "admin")
+    restaurant_id = str(restaurant_id)
     if not one(db, "SELECT 1 FROM restaurants WHERE id=:id", id=restaurant_id):
         raise HTTPException(404, "Заведение не найдено")
     category = one(db, "SELECT id FROM menu_categories WHERE name=:name", name=body.category)
@@ -725,8 +783,9 @@ def add_menu_item(restaurant_id: str, body: MenuUpdate, user: User, db: DB):
 
 
 @router.patch("/operator/menu/{item_id}")
-def edit_menu_item(item_id: str, body: MenuUpdate, user: User, db: DB):
+def edit_menu_item(item_id: UUID, body: MenuUpdate, user: User, db: DB):
     require(user, "operator", "admin")
+    item_id = str(item_id)
     if not one(db, "SELECT 1 FROM menu_items WHERE id=:id", id=item_id):
         raise HTTPException(404, "Блюдо не найдено")
     category = one(db, "SELECT id FROM menu_categories WHERE name=:name", name=body.category)
@@ -808,8 +867,9 @@ def create_zone(body: ZoneInput, user: User, db: DB):
 
 
 @router.patch("/operator/zones/{zone_id}/status")
-def zone_status(zone_id: str, body: RestaurantStatus, user: User, db: DB):
+def zone_status(zone_id: UUID, body: RestaurantStatus, user: User, db: DB):
     require(user, "operator", "admin")
+    zone_id = str(zone_id)
     if one(db, 'SELECT 1 FROM parking_zones WHERE id=:id AND managed', id=zone_id):
         raise HTTPException(409, 'Зона городской карты обновляется импортом геоданных')
     if body.active and one(db, "SELECT 1 FROM parking_zones WHERE id=:id AND kind='parking'", id=zone_id) and \
@@ -825,8 +885,9 @@ def zone_status(zone_id: str, body: RestaurantStatus, user: User, db: DB):
 
 
 @router.patch("/operator/zones/{zone_id}")
-def edit_zone(zone_id: str, body: ZoneUpdate, user: User, db: DB):
+def edit_zone(zone_id: UUID, body: ZoneUpdate, user: User, db: DB):
     require(user, "operator", "admin")
+    zone_id = str(zone_id)
     if one(db, 'SELECT 1 FROM parking_zones WHERE id=:id AND managed', id=zone_id):
         raise HTTPException(409, 'Границы городской карты обновляются импортом геоданных')
     is_parking = body.kind == 'parking' or (body.kind is None and one(db,
@@ -848,8 +909,9 @@ def edit_zone(zone_id: str, body: ZoneUpdate, user: User, db: DB):
 
 
 @router.delete("/operator/zones/{zone_id}")
-def delete_zone(zone_id: str, user: User, db: DB):
+def delete_zone(zone_id: UUID, user: User, db: DB):
     require(user, "operator", "admin")
+    zone_id = str(zone_id)
     zone = one(db, "SELECT active,managed FROM parking_zones WHERE id=:id FOR UPDATE", id=zone_id)
     if not zone:
         raise HTTPException(404, "Зона не найдена")
@@ -872,8 +934,9 @@ def operator_scooters(user: User, db: DB):
 
 
 @router.patch("/operator/scooters/{scooter_id}")
-def edit_scooter(scooter_id: str, body: ScooterUpdate, user: User, db: DB):
+def edit_scooter(scooter_id: UUID, body: ScooterUpdate, user: User, db: DB):
     require(user, "operator", "admin")
+    scooter_id = str(scooter_id)
     release_expired(db)
     scooter = one(db, "SELECT * FROM scooters WHERE id=:id FOR UPDATE", id=scooter_id)
     if not scooter:
@@ -943,8 +1006,9 @@ def add_tariff(body: TariffInput, user: User, db: DB):
 
 
 @router.patch("/operator/tariffs/{tariff_id}")
-def edit_tariff(tariff_id: str, body: TariffInput, user: User, db: DB):
+def edit_tariff(tariff_id: UUID, body: TariffInput, user: User, db: DB):
     require(user, "operator", "admin")
+    tariff_id = str(tariff_id)
     editable_tariff(db, tariff_id)
     db.execute(text("""UPDATE tariffs SET service_type_code=:service,name=:name,
         base_fare=:base,price_per_km=:km,price_per_minute=:minute WHERE id=:id"""),
@@ -957,8 +1021,9 @@ def edit_tariff(tariff_id: str, body: TariffInput, user: User, db: DB):
 
 
 @router.delete("/operator/tariffs/{tariff_id}")
-def delete_tariff(tariff_id: str, user: User, db: DB):
+def delete_tariff(tariff_id: UUID, user: User, db: DB):
     require(user, "operator", "admin")
+    tariff_id = str(tariff_id)
     tariff = editable_tariff(db, tariff_id)
     remaining = one(db, """SELECT 1 FROM tariffs WHERE id<>:id AND service_type_code=:service
         AND valid_from<=now() AND (valid_to IS NULL OR valid_to>now()) LIMIT 1""",
@@ -975,25 +1040,42 @@ class ProfileUpdate(BaseModel):
     fullName: str = Field(min_length=2, max_length=120)
     phone: str | None = Field(None, max_length=32)
 
+    @field_validator("phone", mode="before")
+    @classmethod
+    def normalize_phone(cls, value):
+        if value is None:
+            return None
+        cleaned = str(value).strip()
+        return cleaned or None
+
 
 @router.patch("/profile")
 def profile(body: ProfileUpdate, user: User, db: DB):
-    db.execute(text("UPDATE users SET full_name=:name,phone=:phone WHERE id=:id"),
-        {"name": body.fullName.strip(), "phone": body.phone, "id": user["id"]})
-    audit(db, user["id"], "profile_update", "user", user["id"])
-    db.commit()
+    try:
+        db.execute(text("UPDATE users SET full_name=:name,phone=:phone WHERE id=:id"),
+            {"name": body.fullName.strip(), "phone": body.phone, "id": user["id"]})
+        audit(db, user["id"], "profile_update", "user", user["id"])
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Этот номер телефона уже используется")
     return {"ok": True}
 
 
 @router.get("/admin/users")
 def admin_users(user: User, db: DB, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0)):
     require(user, "admin")
-    result = []
-    for u in many(db, "SELECT id,email,full_name,is_active FROM users ORDER BY created_at DESC LIMIT :limit OFFSET :offset",
-                  limit=limit, offset=offset):
-        result.append({"id": str(u["id"]), "email": u["email"], "name": u["full_name"],
-            "active": u["is_active"], "roles": db.execute(text("SELECT role_code FROM user_roles WHERE user_id=:id"), {"id": u["id"]}).scalars().all()})
-    return result
+    rows = many(db, "SELECT id,email,full_name,is_active FROM users ORDER BY created_at DESC LIMIT :limit OFFSET :offset",
+                limit=limit, offset=offset)
+    if not rows:
+        return []
+    roles_by_user: dict[str, list[str]] = {}
+    for role_row in many(db, """SELECT user_id,role_code FROM user_roles
+        WHERE user_id=ANY(CAST(:ids AS uuid[])) ORDER BY role_code""",
+        ids=[str(u["id"]) for u in rows]):
+        roles_by_user.setdefault(str(role_row["user_id"]), []).append(role_row["role_code"])
+    return [{"id": str(u["id"]), "email": u["email"], "name": u["full_name"],
+        "active": u["is_active"], "roles": roles_by_user.get(str(u["id"]), [])} for u in rows]
 
 
 class RoleInput(BaseModel):
@@ -1002,8 +1084,9 @@ class RoleInput(BaseModel):
 
 
 @router.patch("/admin/users/{user_id}/role")
-def change_role(user_id: str, body: RoleInput, user: User, db: DB):
+def change_role(user_id: UUID, body: RoleInput, user: User, db: DB):
     require(user, "admin")
+    user_id = str(user_id)
     if not one(db, "SELECT 1 FROM users WHERE id=:id", id=user_id):
         raise HTTPException(404, "Пользователь не найден")
     if user_id == user["id"] and body.role == "admin" and not body.enabled:
@@ -1069,8 +1152,9 @@ def heatmap(user: User, db: DB, limit: int = Query(100, ge=1, le=500)):
 
 
 @router.get("/admin/users/{user_id}/sessions")
-def admin_user_sessions(user_id: str, user: User, db: DB):
+def admin_user_sessions(user_id: UUID, user: User, db: DB):
     require(user, "admin")
+    user_id = str(user_id)
     if not one(db, "SELECT 1 FROM users WHERE id=:id", id=user_id):
         raise HTTPException(404, "Пользователь не найден")
     return [{"id": str(r["id"]), "createdAt": r["created_at"], "expiresAt": r["expires_at"]}
@@ -1080,8 +1164,9 @@ def admin_user_sessions(user_id: str, user: User, db: DB):
 
 
 @router.delete("/admin/sessions/{session_id}")
-def admin_revoke_session(session_id: str, user: User, db: DB):
+def admin_revoke_session(session_id: UUID, user: User, db: DB):
     require(user, "admin")
+    session_id = str(session_id)
     result = db.execute(text("UPDATE sessions SET revoked_at=now() WHERE id=:id AND revoked_at IS NULL"),
                         {"id": session_id})
     if not result.rowcount:
@@ -1104,9 +1189,9 @@ class Position(BaseModel):
 
 
 @router.post("/trace/{performer_id}")
-async def update_position(performer_id: str, body: Position, user: User, db: DB):
+async def update_position(performer_id: UUID, body: Position, user: User, db: DB):
     performer = one(db, "SELECT * FROM performers WHERE id=:id AND user_id=:user FOR UPDATE",
-                    id=performer_id, user=user["id"])
+                    id=str(performer_id), user=user["id"])
     if not performer:
         raise HTTPException(404, "Исполнитель не найден")
     return await save_position(db, performer, body)

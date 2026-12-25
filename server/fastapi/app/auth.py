@@ -10,10 +10,12 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from urllib.parse import quote
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .db import get_db, row_dict
@@ -74,7 +76,9 @@ def current(request: Request, db: DB) -> dict:
         raise HTTPException(401, "Войдите в аккаунт")
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         csrf = request.headers.get("X-CSRF-Token", "")
-        if not csrf or csrf != request.cookies.get("yago_csrf") or digest(csrf) != session["csrf_hash"]:
+        csrf_cookie = request.cookies.get("yago_csrf") or ""
+        if (not csrf or not secrets.compare_digest(csrf, csrf_cookie)
+                or not secrets.compare_digest(digest(csrf), session["csrf_hash"] or "")):
             raise HTTPException(403, "Обновите страницу и повторите действие")
         origin = request.headers.get("origin")
         allowed = [v.strip() for v in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")]
@@ -152,11 +156,15 @@ def register(body: Registration, response: Response, request: Request, db: DB):
     email = str(body.email).lower()
     if db.execute(text("SELECT 1 FROM users WHERE lower(email)=:email"), {"email": email}).first():
         raise HTTPException(409, "Этот адрес уже зарегистрирован")
-    user_id = str(db.execute(text("INSERT INTO users(email,full_name,password_hash) VALUES (:email,:name,:hash) RETURNING id"),
-        {"email": email, "name": body.full_name.strip(), "hash": password_hash(body.password)}).scalar_one())
-    db.execute(text("INSERT INTO user_roles(user_id,role_code) VALUES (:user,'client')"), {"user": user_id})
-    db.execute(text("INSERT INTO audit_events(actor_id,action) VALUES (:user,'register')"), {"user": user_id})
-    issue_session(db, response, user_id)
+    try:
+        user_id = str(db.execute(text("INSERT INTO users(email,full_name,password_hash) VALUES (:email,:name,:hash) RETURNING id"),
+            {"email": email, "name": body.full_name.strip(), "hash": password_hash(body.password)}).scalar_one())
+        db.execute(text("INSERT INTO user_roles(user_id,role_code) VALUES (:user,'client')"), {"user": user_id})
+        db.execute(text("INSERT INTO audit_events(actor_id,action) VALUES (:user,'register')"), {"user": user_id})
+        issue_session(db, response, user_id)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Этот адрес уже зарегистрирован")
     return public_user(db, user_id)
 
 
@@ -189,6 +197,15 @@ def login(body: Credentials, response: Response, request: Request, db: DB):
     db.execute(text("INSERT INTO audit_events(actor_id,action) VALUES (:user,'login')"), {"user": user.id})
     db.commit()
     return public_user(db, str(user.id))
+
+
+@router.get("/session")
+def session_status(request: Request, db: DB):
+    session = session_user(db, request.cookies.get("yago_session"))
+    if session is None:
+        return {"authenticated": False, "user": None}
+    user = public_user(db, str(session["user_id"]))
+    return {"authenticated": True, "user": user}
 
 
 @router.get("/me")
@@ -294,9 +311,9 @@ def sessions(user: User, db: DB):
 
 
 @router.delete("/sessions/{session_id}")
-def revoke_session(session_id: str, user: User, db: DB):
+def revoke_session(session_id: UUID, user: User, db: DB):
     result = db.execute(text("UPDATE sessions SET revoked_at=now() WHERE id=:id AND user_id=:user AND revoked_at IS NULL"),
-        {"id": session_id, "user": user["id"]})
+        {"id": str(session_id), "user": user["id"]})
     if not result.rowcount:
         raise HTTPException(404, "Сессия не найдена")
     db.commit()

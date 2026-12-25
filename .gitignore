@@ -12,3 +12,9 @@ server/dist
 src/dist
 npm-debug.log*
 .backups/
+*.dump
+.pytest_cache/
+.coverage
+coverage/
+*.log
+.aws/

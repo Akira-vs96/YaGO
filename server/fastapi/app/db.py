@@ -38,7 +38,7 @@ def migrate():
         version = connection.scalar(text("SELECT max(version) FROM schema_versions")) or 0
         if version < 2:
             raise RuntimeError("Incomplete schema version history. Back up and inspect the database before upgrading.")
-        if version < 11:
+        if version < 12:
             populated = connection.scalar(text("SELECT EXISTS(SELECT 1 FROM users LIMIT 1)"))
             if populated and os.getenv("BACKUP_CONFIRMED") != "1":
                 raise RuntimeError("Database contains data. Run pg_dump, then set BACKUP_CONFIRMED=1 before upgrading.")
@@ -46,7 +46,8 @@ def migrate():
                                      (5, "004_education.sql"), (6, "005_order_facts.sql"),
                                      (7, "006_week09_10.sql"), (8, "007_p4_rental.sql"),
                                      (9, "008_final_acceptance.sql"), (10, "009_astana_geofences.sql"),
-                                     (11, "010_scooter_speed_zones.sql")):
+                                     (11, "010_scooter_speed_zones.sql"),
+                                     (12, "011_performance_indexes.sql")):
                 if version < target:
                     with connection.connection.cursor() as cursor:
                         cursor.execute((MIGRATIONS / filename).read_text(encoding="utf-8"), prepare=False)
